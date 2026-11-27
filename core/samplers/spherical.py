@@ -16,12 +16,13 @@ def posterior_velocity(state, embeddings, probabilities, mode="exact", eps=1e-6)
         return log_map(state, embeddings[indices], eps)
     if mode != "exact":
         raise ValueError("velocity must be exact or sample")
-    cosine = torch.einsum("bld,vd->blv", state, embeddings).clamp(-1, 1)
-    angle = torch.acos(cosine.clamp(-1 + eps, 1 - eps))
-    scaled = probabilities * angle / angle.sin().clamp_min(eps)
-    return torch.einsum("blv,vd->bld", scaled, embeddings) - state * (
-        scaled * cosine
-    ).sum(-1, keepdim=True)
+    with torch.autocast(state.device.type, enabled=False):
+        cosine = torch.einsum("bld,vd->blv", state, embeddings).clamp(-1, 1)
+        angle = torch.acos(cosine.clamp(-1 + eps, 1 - eps))
+        scaled = probabilities * angle / angle.sin().clamp_min(eps)
+        return torch.einsum("blv,vd->bld", scaled, embeddings) - state * (
+            scaled * cosine
+        ).sum(-1, keepdim=True)
 
 
 class SphericalFlowSampler:

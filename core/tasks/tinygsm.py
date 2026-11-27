@@ -82,11 +82,12 @@ class TinyGSMTask(Task):
     def collate_training(self, examples):
         batch = default_collate(examples)
         loss_mask = batch["attention_mask"].bool()
+        padding_mask = batch["input_ids"] == self.tokenizer.pad_token_id
         batch.update(
             loss_mask=loss_mask,
             corruption_mask=loss_mask.clone(),
-            prompt_mask=~loss_mask,
-            padding_mask=batch["input_ids"] == self.tokenizer.pad_token_id,
+            prompt_mask=(~loss_mask) & (~padding_mask),
+            padding_mask=padding_mask,
         )
         return batch
 

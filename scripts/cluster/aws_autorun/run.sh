@@ -45,17 +45,27 @@ mkdir -p $root/plans/$run $root/runs/$run
 sync_up() {  # Serialized; a spot notice waits for a running periodic sync.
   (
     flock 9
-    aws s3 sync --only-show-errors $root/plans/$run $s3/plans/$run
-    # --delete mirrors checkpoint cleanup (only best, last, newest step); the machine restored
-    # everything it owns from S3 at boot, so its tree always contains what S3 had. A slice
-    # syncs only its own case folders, so machines never delete each other's files.
+    aws s3 sync --only-show-errors --exclude '*.tmp' $root/plans/$run $s3/plans/$run
+    # Take consistent SQLite snapshots before syncing so live DB writes never
+    # corrupt optuna.sqlite in S3, and exclude temp/journal/in-flight files.
+    find $root/runs/$run -name 'optuna.sqlite' -print0 2>/dev/null | while IFS= read -r -d '' db; do
+      python3 -c '
+import sqlite3, sys
+src = sqlite3.connect(sys.argv[1], timeout=30)
+dst = sqlite3.connect(sys.argv[2])
+with dst:
+    src.backup(dst)
+dst.close(); src.close()
+' "$db" "${db}.snapshot" 2>/dev/null && mv -f "${db}.snapshot" "${db}.bak" || true
+    done
+    local sync_args=(--only-show-errors --delete --exclude '*.tmp' --exclude '*.sqlite-journal' --exclude '*.sqlite-wal' --exclude '*.sqlite-shm' --exclude '*.snapshot')
     if [ -n "$slice" ]; then
       while read -r case; do
-        [ -d $root/runs/$run/$case ] && aws s3 sync --only-show-errors --delete \
+        [ -d $root/runs/$run/$case ] && aws s3 sync "${sync_args[@]}" \
           $root/runs/$run/$case $s3/runs/$run/$case
       done < $root/cases.txt
     else
-      aws s3 sync --only-show-errors --delete $root/runs/$run $s3/runs/$run
+      aws s3 sync "${sync_args[@]}" $root/runs/$run $s3/runs/$run
     fi
     upload_log
   ) 9>/tmp/sddc-sync.lock
@@ -114,11 +124,21 @@ set +e
 trap - ERR
 
 # 4. Background: periodic sync and the spot interruption notice (2 minutes' warning).
+RUNNER_PID=""
 ( while sleep 300; do sync_up; done ) &
+SYNC_PID=$!
 ( while sleep 5; do
     code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-aws-ec2-metadata-token: $(curl -s -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" http://169.254.169.254/latest/meta-data/spot/instance-action)
-    if [ "$code" = 200 ]; then log "spot interruption notice: final sync"; sync_up; break; fi
+    if [ "$code" = 200 ]; then
+      log "spot interruption notice: stopping workers before final sync"
+      [ -n "$RUNNER_PID" ] && kill -TERM "$RUNNER_PID" 2>/dev/null || true
+      sleep 5
+      sync_up
+      break
+    fi
   done ) &
+SPOT_PID=$!
+trap 'kill "$SYNC_PID" "$SPOT_PID" 2>/dev/null || true' EXIT
 
 # 5. Plans (prepared once, then reused from S3) and the run.
 plans=()
@@ -127,6 +147,7 @@ while read -r name sweep overrides; do
   plan=$root/plans/$run/$name
   if [ ! -f $plan/manifest.json ]; then
     log "preparing $name"
+    rm -rf "$plan"
     set -f  # Overrides such as seeds=[41] must not glob.
     # shellcheck disable=SC2086
     $python -m core.sweeps.prepare -m +sweep=$sweep preparation.output=$plan $overrides >> $root/prepare.log 2>&1 \
@@ -141,7 +162,10 @@ sync_up
 for attempt in 1 2 3; do
   log "run attempt $attempt over ${#plans[@]} plans"
   owned=(); [ -n "$slice" ] && owned=(--cases $root/cases.txt)
-  if $python scripts/cluster/aws_autorun/run_all.py --runs $root/runs/$run "${owned[@]}" "${plans[@]}"; then
+  $python scripts/cluster/aws_autorun/run_all.py --runs $root/runs/$run "${owned[@]}" "${plans[@]}" &
+  RUNNER_PID=$!
+  if wait "$RUNNER_PID"; then
+    RUNNER_PID=""
     log "all cases finished"; sync_up
     if aws autoscaling set-desired-capacity --auto-scaling-group-name "$ASG" --desired-capacity 0; then
       log "set $ASG to 0; this machine will be terminated"

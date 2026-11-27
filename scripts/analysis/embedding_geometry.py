@@ -318,15 +318,26 @@ def analyze_table(x, labels, args, rng_seed, with_clusters=True):
             clusters[(method, k)] = assign
     density = HDBSCAN(min_cluster_size=args.min_cluster_size).fit(x)
     assigned = density.labels_ >= 0
+    empty_agreement = {"nmi": 0.0, "ari": 0.0, "purity": 0.0}
+    pos_agreement = (
+        agreement(density.labels_[assigned], labels["pos"][assigned])
+        if assigned.any()
+        else empty_agreement
+    )
+    cat_agreement = (
+        agreement(density.labels_[assigned], labels["category"][assigned])
+        if assigned.any()
+        else empty_agreement
+    )
     hdb = {
         "method": "hdbscan",
-        "k": int(density.labels_.max() + 1),
+        "k": int(density.labels_.max() + 1) if assigned.any() else 0,
         "min_cluster_size": args.min_cluster_size,
         "noise_fraction": float(1 - assigned.mean()),
         "silhouette_cosine": float(silhouette_score(x[assigned], density.labels_[assigned], metric="cosine"))
         if density.labels_.max() > 0 else None,
-        **{f"pos_{m}": v for m, v in agreement(density.labels_[assigned], labels["pos"][assigned]).items()},
-        **{f"category_{m}": v for m, v in agreement(density.labels_[assigned], labels["category"][assigned]).items()},
+        **{f"pos_{m}": v for m, v in pos_agreement.items()},
+        **{f"category_{m}": v for m, v in cat_agreement.items()},
     }
     rows.append(hdb)
     clusters[("hdbscan", hdb["k"])] = density.labels_
@@ -344,9 +355,11 @@ def plot_scree(path, curves, title):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from itertools import cycle
+
     colours = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
     fig, axes = plt.subplots(1, len(curves), figsize=(4.6 * len(curves), 3.4), squeeze=False)
-    for axis, (name, s), colour in zip(axes[0], curves.items(), colours):
+    for axis, (name, s), colour in zip(axes[0], curves.items(), cycle(colours)):
         ratio = np.array(s["explained_variance_ratio"])
         pcs = np.arange(1, len(ratio) + 1)
         axis.bar(pcs, ratio, color=colour, width=0.7)
@@ -399,11 +412,13 @@ def plot_cluster_metrics(path, per_model):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from itertools import cycle
+
     colours = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
     metrics = ("silhouette_cosine", "pos_nmi", "pos_ari", "pos_purity")
     fig, axes = plt.subplots(1, 4, figsize=(15, 3.3))
     for axis, metric in zip(axes, metrics):
-        for (name, rows), colour in zip(per_model.items(), colours):
+        for (name, rows), colour in zip(per_model.items(), cycle(colours)):
             for method, style in (("kmeans", "-"), ("ward", "--")):
                 selected = [r for r in rows if r["method"] == method]
                 axis.plot([r["k"] for r in selected], [r[metric] for r in selected], style,
@@ -431,11 +446,13 @@ def analyze(args):
     counts, regions = saved["counts"], saved["regions"]
     tokenizer = AutoTokenizer.from_pretrained(corpus_meta["tokenizer"])
     vocab = counts.shape[0]
+    if tokenizer.pad_token is None and len(tokenizer) < vocab:
+        tokenizer.add_special_tokens({"pad_token": "[PAD]"})
     total = counts.sum(1)
     observed = np.flatnonzero(total >= args.min_count)
     dominant = counts.argmax(1)
     special = set(corpus_meta["special_ids"].values())
-    strings = [tokenizer.decode([v]) for v in range(vocab)]
+    strings = [tokenizer.decode([v]) if v < len(tokenizer) else "[PAD]" for v in range(vocab)]
     code_fraction = regions[:, 1] / regions.sum(1).clip(1)
     category = np.array([
         CATEGORIES.index(token_category(strings[v], v in special, code_fraction[v])) for v in range(vocab)
@@ -472,6 +489,7 @@ def analyze(args):
     }
     normalized_tables = {}
     curves = {}
+    all_curves, observed_curves = {}, {}
     cluster_rows = {}
     for spec in args.checkpoint:
         name, bundle = spec.split("=", 1)
@@ -496,8 +514,10 @@ def analyze(args):
                 "scree_unobserved_rows": scree(unit[np.setdiff1d(np.arange(vocab), observed)])
                 if len(observed) < vocab - 16 else None,
             }
-            curves[f"{tag} all {vocab}"] = entry["scree_all_rows"]
-            curves[f"{tag} observed {len(observed)}"] = entry["scree_observed_rows"]
+            all_key = f"{tag} all {vocab}"
+            obs_key = f"{tag} observed {len(observed)}"
+            curves[all_key] = all_curves[all_key] = entry["scree_all_rows"]
+            curves[obs_key] = observed_curves[obs_key] = entry["scree_observed_rows"]
             # Unobserved rows: how far from a random isotropic table are they?
             mean_direction = unit.mean(0)
             entry["mean_row_norm_of_average"] = float(np.linalg.norm(mean_direction))
@@ -538,6 +558,8 @@ def analyze(args):
                 best_k = result["kmeans_best_silhouette"]["k"]
                 described = {}
                 for k in sorted({best_k, 18}):
+                    if ("kmeans", k) not in clusters:
+                        continue
                     assign = clusters[("kmeans", k)]
                     token_rows[f"{safe}_kmeans{k}"] = assign
                     groups = []
@@ -580,9 +602,9 @@ def analyze(args):
                 "mean_row_cosine": float((normalized_tables[a] * normalized_tables[b]).sum(1).mean()),
             }
     summary["comparisons"] = comparisons
-    plot_scree(out / "scree_observed.png", {k: v for k, v in curves.items() if "observed" in k},
+    plot_scree(out / "scree_observed.png", observed_curves,
                "PCA scree of row-normalized E (tokens observed in the reference corpus)")
-    plot_scree(out / "scree_all.png", {k: v for k, v in curves.items() if "observed" not in k},
+    plot_scree(out / "scree_all.png", all_curves,
                "PCA scree of row-normalized E (all vocabulary rows)")
     plot_cluster_metrics(out / "cluster_metrics.png", cluster_rows)
     _write_csvs(out, summary, curves, cluster_rows, token_rows)

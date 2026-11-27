@@ -53,9 +53,21 @@ def evaluate(
     sequence_lengths, truncations = [], []
     block_lengths = []
     started = time.monotonic()
+    precision_dtypes = {
+        "bf16-mixed": torch.bfloat16,
+        "bf16-true": torch.bfloat16,
+        "16-mixed": torch.float16,
+        "16-true": torch.float16,
+        "32": None,
+        "32-true": None,
+        None: None,
+    }
+    if precision not in precision_dtypes:
+        raise ValueError(f"unsupported evaluation precision: {precision!r}")
+    amp_dtype = precision_dtypes[precision]
     amp = (
-        torch.autocast("cuda", dtype=torch.bfloat16)
-        if module.device.type == "cuda" and precision == "bf16-mixed"
+        torch.autocast("cuda", dtype=amp_dtype)
+        if module.device.type == "cuda" and amp_dtype is not None
         else nullcontext()
     )
     with module.evaluation_weights(use_ema), amp:
@@ -92,7 +104,10 @@ def evaluate(
                 truncations.extend(metadata.get("truncated", [False] * len(lengths)))
             else:
                 metrics.update(samples.cpu(), examples, ids)
-            nfes.extend(metadata["nfe_per_sample"])
+            nfe_batch = metadata["nfe_per_sample"]
+            if len(nfe_batch) != len(samples):
+                raise ValueError("sampler nfe_per_sample must match batch size")
+            nfes.extend(nfe_batch)
     # Serialize typed task metrics at the reporting boundary. Execution
     # statistics are evaluator metadata, not puzzle correctness fields.
     result = asdict(metrics.compute())

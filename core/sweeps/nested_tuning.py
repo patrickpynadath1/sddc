@@ -101,9 +101,13 @@ def validate_inference(spec):
             raise ValueError("Partition indices must be unique nonnegative integers")
     if not spec["seeds"] or len(set(spec["seeds"])) != len(spec["seeds"]):
         raise ValueError("Specify unique generation seeds")
-    if not spec["test_seeds"] or set(spec["seeds"]) & set(spec["test_seeds"]):
+    if (
+        not spec["test_seeds"]
+        or len(set(spec["test_seeds"])) != len(spec["test_seeds"])
+        or set(spec["seeds"]) & set(spec["test_seeds"])
+    ):
         raise ValueError(
-            "Final generation seeds must be nonempty and separate from tuning"
+            "Final generation seeds must be nonempty, unique, and separate from tuning"
         )
     if spec["nfe"] < 2 or spec["trials"] < 1:
         raise ValueError("Invalid NFE or trial budget")
@@ -246,12 +250,16 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
 
     def still_skipped(trials):
         # A skipped candidate later retried successfully is no longer skipped.
-        return [
-            t
-            for t in trials
-            if t.user_attrs.get("skipped")
-            and not any(c.params == t.params for c in completed)
-        ]
+        # Deduplicate by params so repeated failed retries do not steal budget.
+        seen, unique = set(), []
+        for t in trials:
+            if not t.user_attrs.get("skipped") or any(c.params == t.params for c in completed):
+                continue
+            key = json.dumps(t.params, sort_keys=True)
+            if key not in seen:
+                seen.add(key)
+                unique.append(t)
+        return unique
 
     skipped = [] if retry_skipped else still_skipped(study.trials)
     if not study.trials:
@@ -270,11 +278,11 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
         log.warning("Skipped failed candidate %s in %s: %s", number, directory, entry["error"])
         return entry
 
-    def candidate(trial, parameters):
+    def candidate(parameters):
         # Retry a completed stage without repeating training or generation.
+        # Never write to Optuna's SQLite trial object from worker threads.
         output = candidate_directory(parameters)
         result_path = output / "result.json"
-        trial.set_user_attr("candidate", str(output))
         with lock(output / ".candidate.lock"):
             if result_path.exists():
                 result = json.loads(result_path.read_text())
@@ -296,8 +304,7 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
                     raise
                 result = {**result, "source": source_identity()}
                 save(result_path, result)
-        trial.set_user_attr("result_path", str(result_path))
-        return result["score"]
+        return result["score"], output, result_path
 
     def candidate_directory(parameters):
         key = hashlib.sha256(
@@ -322,7 +329,7 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
         retry = optuna.trial.FixedTrial(old.params)
         parameters = suggest(retry, settings["space"])
         try:
-            score = candidate(retry, parameters)
+            score, output, result_path = candidate(parameters)
         except Exception as error:
             if not skip or isinstance(error, StopSearch):
                 raise
@@ -340,14 +347,14 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
             params=old.params,
             distributions=old.distributions,
             value=score,
-            user_attrs=retry.user_attrs,
+            user_attrs={"candidate": str(output), "result_path": str(result_path)},
         )
         study.add_trial(recovered)
         completed.append(recovered)
 
     remaining = settings["trials"] - len(completed) - len(skipped)
     # SQLite cannot safely claim queued trials from multiple optimizer threads.
-    # The driver owns trial allocation and completion; only evaluations run in parallel.
+    # The driver owns all SQLite trial reads/writes; only evaluations run in parallel.
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         pending = {}
         failure = None
@@ -355,7 +362,8 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
             while failure is None and remaining > 0 and len(pending) < concurrency:
                 trial = study.ask()
                 parameters = suggest(trial, settings["space"])
-                pending[pool.submit(candidate, trial, parameters)] = (trial, parameters)
+                trial.set_user_attr("candidate", str(candidate_directory(parameters)))
+                pending[pool.submit(candidate, parameters)] = (trial, parameters)
                 remaining -= 1
             if not pending:
                 break
@@ -363,7 +371,7 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
             for future in done:
                 trial, parameters = pending.pop(future)
                 try:
-                    score = future.result()
+                    score, _, result_path = future.result()
                 except Exception as exc:
                     if skip and not isinstance(exc, StopSearch):
                         entry = record_skip(
@@ -376,6 +384,7 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
                         failure = failure or exc
                     study.tell(trial, state=optuna.trial.TrialState.FAIL)
                 else:
+                    trial.set_user_attr("result_path", str(result_path))
                     study.tell(trial, score)
             # Save results from already-running evaluations before surfacing an error.
             if failure is not None and not pending:
@@ -417,14 +426,23 @@ class ValidationTask:
     def validation_dataset(self):
         from torch.utils.data import Subset
 
-        return Subset(self.task.evaluation_dataset(self.dataset), self.indices)
+        # Use the task's own training-schema validation dataset (not evaluation_dataset,
+        # which has a different schema on OpenWebText and TinyGSM).
+        if hasattr(self.task, "validation_dataset"):
+            dataset = self.task.validation_dataset()
+        else:
+            dataset = self.task.evaluation_dataset(self.dataset)
+        valid = [i for i in self.indices if i < len(dataset)]
+        return Subset(dataset, valid) if valid else dataset
 
     def evaluation_dataset(self, name):
+        from torch.utils.data import Subset
+
         if name != self.dataset:
             raise ValueError(
                 "Training callbacks may evaluate only the validation partition"
             )
-        return self.validation_dataset()
+        return Subset(self.task.evaluation_dataset(self.dataset), self.indices)
 
 
 def checkpoint_fingerprint(path):
@@ -866,8 +884,13 @@ def main():
             )
             for spec in json.loads(args.manifest.read_text())
         ]
-        for future in futures:
-            future.result()
+        try:
+            for future in futures:
+                future.result()
+        except BaseException:
+            for other in futures:
+                other.cancel()
+            raise
 
 
 if __name__ == "__main__":

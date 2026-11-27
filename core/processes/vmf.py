@@ -101,15 +101,17 @@ class VMFProcess:
         )
 
     def velocity(self, state, codebook, probabilities, kappa):
-        x, w = sphere_normalize(state.float()), sphere_normalize(codebook.float())
-        cosine = (x @ w.T).clamp(-1, 1)
-        weights = probabilities.float() * self._lookup((cosine + 1) / 2, kappa, 0)
-        mean = weights @ w
-        return mean - (weights * cosine).sum(-1, keepdim=True) * x
+        with torch.autocast(state.device.type, enabled=False):
+            x, w = sphere_normalize(state.float()), sphere_normalize(codebook.float())
+            cosine = (x @ w.T).clamp(-1, 1)
+            weights = probabilities.float() * self._lookup((cosine + 1) / 2, kappa, 0)
+            mean = weights @ w
+            return mean - (weights * cosine).sum(-1, keepdim=True) * x
 
     def score(self, state, codebook, probabilities, kappa):
-        x = sphere_normalize(state.float())
-        mean = probabilities.float() @ sphere_normalize(codebook.float())
-        while kappa.ndim < x.ndim:
-            kappa = kappa.unsqueeze(-1)
-        return kappa * (mean - (mean * x).sum(-1, keepdim=True) * x)
+        with torch.autocast(state.device.type, enabled=False):
+            x = sphere_normalize(state.float())
+            mean = probabilities.float() @ sphere_normalize(codebook.float())
+            while kappa.ndim < x.ndim:
+                kappa = kappa.unsqueeze(-1)
+            return kappa * (mean - (mean * x).sum(-1, keepdim=True) * x)

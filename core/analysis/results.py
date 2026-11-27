@@ -41,6 +41,7 @@ class Case:
     task: str
     recipe: str
     config: dict
+    direction: str = "maximize"
     policies: dict = field(default_factory=dict)  # name -> Policy (validation)
     selected: str | None = None  # policy evaluated on the test split
     test: float | None = None
@@ -60,7 +61,8 @@ class Case:
         """(policy, tied policies): best validation score, ties to the first listed."""
         if not self.policies:
             return None, []
-        best = max(policy.validation for policy in self.policies.values())
+        choose = min if self.direction == "minimize" else max
+        best = choose(policy.validation for policy in self.policies.values())
         tied = [name for name, policy in self.policies.items() if policy.validation == best]
         return tied[0], tied
 
@@ -69,23 +71,56 @@ def _read(path):
     return json.loads(Path(path).read_text())
 
 
+def _winning_candidate_dir(path):
+    selected_path = path / "training" / "selected.json"
+    if not selected_path.exists():
+        return None
+    data = _read(selected_path)
+    checkpoint = data.get("checkpoint")
+    if checkpoint:
+        candidate = Path(checkpoint).parent.parent
+        if candidate.exists():
+            return candidate
+    if data.get("parameters") is not None:
+        import hashlib
+
+        key = hashlib.sha256(
+            json.dumps(data["parameters"], sort_keys=True).encode()
+        ).hexdigest()[:20]
+        candidate = path / "training" / "candidates" / key
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def load_case(path):
     """One case directory as a ``Case``; missing parts (unfinished runs) stay empty."""
     path = Path(path)
     protocol = _read(path / "protocol.json")
     config = protocol.get("config", {})
     benchmark = config.get("benchmark", {})
+    spec = protocol.get("spec", {})
+    direction = spec.get("evaluation", {}).get("direction", "maximize")
     case = Case(
-        name=protocol.get("spec", {}).get("name", path.name),
+        name=spec.get("name", path.name),
         path=path,
         task=benchmark.get("task_id", ""),
         recipe=benchmark.get("algorithm_name", ""),
         config=config,
+        direction=direction,
     )
-    order = [policy["name"] for policy in protocol.get("spec", {}).get("inference", [])]
+    order = [policy["name"] for policy in spec.get("inference", [])]
     found = {}
-    for selected in path.glob("training/candidates/*/inference/*/selected.json"):
+    winner_dir = _winning_candidate_dir(path)
+    selected_files = (
+        sorted(winner_dir.glob("inference/*/selected.json"))
+        if winner_dir is not None
+        else sorted(path.glob("training/candidates/*/inference/*/selected.json"))
+    )
+    for selected in selected_files:
         data = _read(selected)
+        if "score" not in data:
+            continue
         name = selected.parent.name
         found[name] = Policy(name, data["score"], data.get("seed_scores", []), data.get("parameters", {}))
     for name in order + sorted(set(found) - set(order)):
