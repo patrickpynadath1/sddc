@@ -76,10 +76,12 @@ def test_token_feedback_continuous_and_clear_rejections():
     with pytest.raises(TypeError, match="detached"):
         TokenFeedback(instantiate(sc_cfg.algorithm), depth=0)
 
-    # RevealedContextInput has state_dim != hidden_size and must be rejected at init.
+    # RevealedContextInput projects its state-dim codebook through continuous.projection
+    # so token feedback works even when state_dim != hidden_size.
     rh_cfg = compose("replaid_hybrid", [*TINY16, "task.length=8", "training.ema=0", "representation.dimension=4"])
-    with pytest.raises(TypeError, match="table width"):
-        TokenFeedback(instantiate(rh_cfg.algorithm), depth=0)
+    rh_wrapped = TokenFeedback(instantiate(rh_cfg.algorithm), depth=0)
+    rh_out = rh_wrapped.loss(tokens[:, :8], mask[:, :8], training=True)
+    assert torch.isfinite(rh_out["token_feedback_loss"])
 
 
 def test_cdcd_adaptive_density_matches_ema_smoothed_schedule():

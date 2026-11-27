@@ -31,7 +31,8 @@ def test_pure_and_hybrid_forward_resampling(family, source, device):
     cfg = compose(
         "corruption_factorial",
         [
-            f"information_path/hybrid_view@model.views.content={family}",
+            f"information_path/hybrid_view@algorithm.views.content={family}",
+            f"denoising_task/model/view_input@model.input.inputs.content={family}",
             "inference/sampler=forward_resampling",
             "sampler.steps=3",
             *TINY16,
@@ -48,8 +49,14 @@ def test_pure_and_hybrid_forward_resampling(family, source, device):
         if hybrid:
             OmegaConf.update(
                 cfg,
-                "model.views.discrete",
+                "algorithm.views.discrete",
                 OmegaConf.load("configs/information_path/hybrid_view/uniform.yaml"),
+                force_add=True,
+            )
+            OmegaConf.update(
+                cfg,
+                "model.input.inputs.discrete",
+                OmegaConf.load("configs/denoising_task/model/view_input/uniform.yaml"),
                 force_add=True,
             )
         algo = instantiate(cfg.algorithm).to(device).eval()

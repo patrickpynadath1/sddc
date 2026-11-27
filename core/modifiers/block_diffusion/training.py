@@ -75,11 +75,17 @@ class BlockDiffusion(nn.Module):
         clean_encoder = getattr(
             getattr(algorithm, "representation", None), "encode", None
         )
+        representations = (
+            [view.representation for view in algorithm.views]
+            if hasattr(algorithm, "views")
+            else None
+        )
         wrapped_model = BlockDiffusionModel(
             algorithm.model,
             block_size,
             clean_encoder=clean_encoder,
             x0_causal=x0_causal,
+            representations=representations,
         )
         # VariableLengthDiffusion exposes its assembly model through a read-only
         # property. Install the visibility wrapper on that owning assembly.

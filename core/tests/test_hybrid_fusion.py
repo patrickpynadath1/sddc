@@ -6,8 +6,8 @@ import pytest
 import torch
 from torch.nn import functional as F
 
+from core.models.inputs import CANDIContinuousInput, TokenInput
 from core.modifiers.hybrid.fusion import GatedFusion
-from core.representations.noisy_inputs import CANDIRepresentation, TokenRepresentation
 
 
 def original_candi(tokens, state, sigma, table, discrete_scale, continuous_scale):
@@ -29,9 +29,9 @@ def original_candi(tokens, state, sigma, table, discrete_scale, continuous_scale
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_candi_outputs_and_gradients_match_reference(layout, dtype):
     torch.manual_seed(41)
-    discrete = TokenRepresentation(6, 8, scale=0.5, normalize=True)
-    continuous = CANDIRepresentation(5, scale=0.5)
-    continuous.bind_embedding(discrete.embedding)
+    discrete = TokenInput(6, 8, scale=0.5, normalize=True)
+    continuous = CANDIContinuousInput(5, scale=0.5)
+    continuous.bind_embedding(discrete.table)
     tokens = torch.tensor([[5, 1, 2], [0, 5, 5]])
     if layout == "masked":
         tokens.fill_(5)
@@ -41,17 +41,17 @@ def test_candi_outputs_and_gradients_match_reference(layout, dtype):
     sigma = torch.tensor([0.2, 3.0], requires_grad=True)
     points = [None, SimpleNamespace(coefficients=SimpleNamespace(sigma=sigma))]
     embeddings = [
-        discrete.to_model_embedding(tokens, None),
-        continuous.to_model_embedding(state, points[1]),
+        discrete(tokens, None),
+        continuous(state, points[1]),
     ]
     fusion = GatedFusion(
         5, [{"masked": 1, "revealed": 2}, {"masked": 1, "revealed": 0}]
     )
     actual = fusion([tokens, state], points, embeddings, None)
-    expected = original_candi(tokens, state, sigma, discrete.embedding, 0.5, 0.5)
+    expected = original_candi(tokens, state, sigma, discrete.table, 0.5, 0.5)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     cotangent = torch.randn_like(actual)
-    variables = (discrete.embedding, state, sigma)
+    variables = (discrete.table, state, sigma)
     actual_grads = torch.autograd.grad(actual, variables, cotangent, retain_graph=True)
     expected_grads = torch.autograd.grad(expected, variables, cotangent)
     for actual_grad, expected_grad in zip(actual_grads, expected_grads):

@@ -122,29 +122,27 @@ def test_compile():
 
 @pytest.mark.parametrize("precision", ["fp32", "bf16"])
 def test_both_model_adapters_preserve_table_gradients(precision):
+    from core.models.inputs import SimplexInput
     from core.models.simplex_projection import simplex_projection
-    from core.representations.noisy_inputs import SimplexRepresentation
 
     torch.manual_seed(9)
     state = torch.randn(2, 4, 11, device=DEVICE).log_softmax(-1)
-    representation = SimplexRepresentation(
+    slot = SimplexInput(
         11,
         7,
         normalize=True,
         scale=2.3,
-        projection_precision=precision,
-        projection_chunk_size=3,
+        precision=precision,
+        chunk_size=3,
     ).to(DEVICE)
-    expected = (state.exp() @ representation._table()) * 2.3
-    actual = representation.to_model_embedding(state, None)
-    grads = torch.autograd.grad(actual.square().sum(), representation.embedding)[0]
-    ref_grads = torch.autograd.grad(expected.square().sum(), representation.embedding)[
-        0
-    ]
+    expected = (state.exp() @ slot._table()) * 2.3
+    actual = slot(state, None)
+    grads = torch.autograd.grad(actual.square().sum(), slot.table)[0]
+    ref_grads = torch.autograd.grad(expected.square().sum(), slot.table)[0]
     assert (actual - expected).norm() / expected.norm() < 0.015
     assert (grads - ref_grads).norm() / ref_grads.norm() < 0.025
-    out = simplex_projection(state, representation.embedding, precision, 3)
-    assert torch.isfinite(torch.autograd.grad(out.sum(), representation.embedding)[0]).all()
+    out = simplex_projection(state, slot.table, precision, 3)
+    assert torch.isfinite(torch.autograd.grad(out.sum(), slot.table)[0]).all()
 
 
 @pytest.mark.parametrize("chunk", [0, 127])
@@ -224,21 +222,27 @@ def test_hybrid_config_preserves_fp32_prompt_clamping(preset):
     view = (
         OmegaConf.load(root / "configs/information_path/hybrid_view/simplex.yaml")
         if preset == "view"
-        else OmegaConf.load(root / "configs/denoising_task/model/hybrid_uniform_simplex.yaml").views[1]
+        else OmegaConf.load(root / "configs/experiment/uniform_simplex_hybrid.yaml").algorithm.views[1]
+    )
+    input_cfg = (
+        OmegaConf.load(root / "configs/denoising_task/model/view_input/simplex.yaml")
+        if preset == "view"
+        else OmegaConf.load(root / "configs/denoising_task/model/hybrid_uniform_simplex.yaml").input.inputs[1]
     )
     config = OmegaConf.create(
         {
             "task": {"vocab_size": 3},
-            "model": {"hidden_size": 8},
             "view": OmegaConf.to_container(view, resolve=False),
+            "input": OmegaConf.to_container(input_cfg, resolve=False),
         }
     )
     config.view.process.precision = "fp32"
     config.view.process.sampler_backend = "triton"
     config.view.process.chunk_size = 2
-    config.view.representation.projection_precision = "bf16"
-    config.view.representation.projection_chunk_size = 2
+    config.input.precision = "bf16"
+    config.input.chunk_size = 2
     view = instantiate(config.view).to(DEVICE)
+    slot = instantiate(config.input)(hidden_size=8).to(DEVICE)
     tokens = torch.zeros(2, 3, dtype=torch.long, device=DEVICE)
     mask = torch.tensor([[1, 0, 0], [0, 1, 0]], device=DEVICE, dtype=torch.bool)
     coefficients = SimpleNamespace(
@@ -249,6 +253,6 @@ def test_hybrid_config_preserves_fp32_prompt_clamping(preset):
     torch.testing.assert_close(
         state[mask], view.representation.clean_state(tokens)[mask]
     )
-    embedded = view.representation.to_model_embedding(state, None)
+    embedded = slot(state, None)
     embedded.sum().backward()
-    assert torch.isfinite(view.representation.embedding.grad).all()
+    assert torch.isfinite(slot.table.grad).all()

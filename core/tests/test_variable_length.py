@@ -22,7 +22,9 @@ def assembly(feedback=False, *, continuous=False):
     from core.tests import networks
 
     views = [inner.views[1]] if continuous else list(inner.views)
-    inner.model = networks.token(5, 16, 8, 1, 4, adaLN=True, views=views, self_conditioning=feedback)
+    inputs = [inner.model.input.inputs[1]] if continuous else list(inner.model.input.inputs)
+    inner.views = torch.nn.ModuleList(views)
+    inner.model = networks.token(5, 16, 8, 1, 4, adaLN=True, inputs=inputs, self_conditioning=feedback)
     policies = (
         [ForwardInsertion("mean")]
         if continuous
@@ -232,7 +234,11 @@ def test_hydra_training_module_round_trip(experiment, views):
 def test_other_view_processes_use_same_structural_sampler(kind):
     config = compose(
         "insertion_continuous",
-        [f"information_path/hybrid_view@model.views.content={kind}", *TINY16],
+        [
+            f"information_path/hybrid_view@algorithm.views.content={kind}",
+            f"denoising_task/model/view_input@model.input.inputs.content={kind}",
+            *TINY16,
+        ],
     )
     algo = instantiate(config.variable_length, algorithm=instantiate(config.algorithm))
     x = torch.randint(0, 12, (2, 4))
@@ -252,7 +258,10 @@ def test_named_policies_survive_reversed_view_order():
     from core.tests import networks
 
     inner = make_algorithm()
-    inner.model = networks.token(5, 16, 8, 1, 4, views=list(reversed(inner.views)))
+    inner.views = torch.nn.ModuleList(list(reversed(inner.views)))
+    inner.model = networks.token(
+        5, 16, 8, 1, 4, inputs=list(reversed(inner.model.input.inputs))
+    )
     policies = {
         "GaussianProcess": ForwardInsertion("mean"),
         "AbsorbingProcess": MaskInsertion(),
@@ -667,8 +676,9 @@ def masked_assembly(*, head, feedback):
     from core.modifiers.self_conditioning.prediction import PredictionCoordinator
 
     inner = make_algorithm()
+    inner.views = torch.nn.ModuleList([inner.views[0]])
     inner.model = networks.token(
-        5, 16, 8, 1, 4, views=[inner.views[0]], self_conditioning=feedback, source="hidden"
+        5, 16, 8, 1, 4, inputs=[inner.model.input.inputs[0]], self_conditioning=feedback, source="hidden"
     )
     inner.prediction = PredictionCoordinator(
         enabled=feedback,
@@ -734,13 +744,13 @@ def test_uniform_births_ignore_gap_predictions_and_use_matching_bridge():
     from core.modifiers.hybrid.views import DiffusionView
     from core.processes.uniform_posterior import PosteriorUniformProcess
     from core.noise_schedules.log_linear import LogLinear
-    from core.representations.noisy_inputs import TokenRepresentation
+    from core.representations.tokens import TokenRepresentation
     from core.samplers.hybrid_updates import DiscretePosteriorUpdate
 
     view = DiffusionView(
         PosteriorUniformProcess(5),
         LogLinear(0),
-        TokenRepresentation(5, 16),
+        TokenRepresentation(5),
         DiscretePosteriorUpdate(),
     )
     law = UniformInsertion()
@@ -773,21 +783,23 @@ def test_uniform_births_ignore_gap_predictions_and_use_matching_bridge():
 @pytest.mark.parametrize("head", [False, True])
 @pytest.mark.parametrize("feedback", [False, True])
 def test_uniform_optional_head_trains_and_samples(head, feedback):
+    from core.models.inputs import TokenInput
     from core.modifiers.variable_length.birth import UniformInsertion
     from core.modifiers.hybrid.views import DiffusionView
     from core.processes.uniform_posterior import PosteriorUniformProcess
     from core.noise_schedules.log_linear import LogLinear
-    from core.representations.noisy_inputs import TokenRepresentation
+    from core.representations.tokens import TokenRepresentation
     from core.samplers.hybrid_updates import DiscretePosteriorUpdate
 
     from core.tests import networks
 
     masked = masked_assembly(head=head, feedback=feedback)
     uniform = DiffusionView(
-        PosteriorUniformProcess(5), LogLinear(0), TokenRepresentation(5, 16), DiscretePosteriorUpdate()
+        PosteriorUniformProcess(5), LogLinear(0), TokenRepresentation(5), DiscretePosteriorUpdate()
     )
+    masked.algorithm.views = torch.nn.ModuleList([uniform])
     masked.algorithm.model = networks.token(
-        5, 16, 8, 1, 4, views=[uniform], self_conditioning=feedback, source="hidden"
+        5, 16, 8, 1, 4, inputs=[TokenInput(5, 16)], self_conditioning=feedback, source="hidden"
     )
     algo = VariableLengthDiffusion(masked.algorithm, 5, predict_gap_tokens=head)
     assert isinstance(algo.insertion[0], UniformInsertion)

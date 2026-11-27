@@ -80,7 +80,11 @@ ADAPTIVE = ["denoising_task/time_sampler=cdcd", "time_sampler.adaptive=true", "+
         ("simplex", ["denoising_task/time_sampler=cdcd", "time_sampler.adaptive=true"]),
         ("uniform_diffusion", []),
         ("hybrid", ADAPTIVE),
-        ("hybrid", [*ADAPTIVE, "information_path/hybrid_view@model.views.second=uniform"]),
+        ("hybrid", [
+            *ADAPTIVE,
+            "information_path/hybrid_view@algorithm.views.second=uniform",
+            "denoising_task/model/view_input@model.input.inputs.second=uniform",
+        ]),
     ],
     ids=["simplex", "uniform", "gaussian-masked", "gaussian-uniform"],
 )

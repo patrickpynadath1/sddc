@@ -69,10 +69,6 @@ def build(experiment, sampler=None, overrides=None):
     for key, value in {**TINY, **(overrides or {})}.items():
         _set(cfg, key, value)
     _set(cfg, "model.cond_dim", 8)
-    views = OmegaConf.select(cfg, "model.views", default=None)
-    names = range(len(views)) if OmegaConf.is_list(views) else (views or ())
-    for name in names:
-        _set(cfg, f"model.views.{name}.representation.hidden_size", TINY["model.hidden_size"])
     if sampler is not None:
         cfg.sampler = compose(overrides={"inference/sampler": sampler}).sampler
     length = int(OmegaConf.select(cfg, "task.length"))

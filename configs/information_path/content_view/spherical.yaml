@@ -1,5 +1,6 @@
 # @package _global_
 defaults:
-- override /information_path/hybrid_view@model.views.content: spherical
+- override /information_path/hybrid_view@algorithm.views.content: spherical
+- override /denoising_task/model/view_input@model.input.inputs.content: spherical
 preparation:
   content_name: spherical

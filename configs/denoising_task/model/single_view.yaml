@@ -1,6 +1,6 @@
 # @package model
 defaults:
-- /information_path/hybrid_view@views.content: gaussian
+- /denoising_task/model/view_input@input.inputs.content: gaussian
 _target_: core.models.modular.ModularDiT
 vocab_size: ${task.vocab_size}
 hidden_size: 512
@@ -10,6 +10,10 @@ n_heads: 8
 dropout: 0.1
 tie_word_embeddings: false
 block_adaLN: true
+input:
+  _target_: core.models.inputs.MultiViewInput
+  _partial_: true
+  fusion: null
 time:
   _target_: core.models.modular.TimeConditioning
   _partial_: true
@@ -25,7 +29,6 @@ self_conditioning:
   enabled: ${self_conditioning.enabled}
   source: ${self_conditioning.source}
   initialization: zero
-fusion: null
 output_vocab_size: null
 
-# A single process uses exactly the same view contract as a hybrid.
+# A single process uses the same MultiViewInput / algorithm.views contract as a hybrid.

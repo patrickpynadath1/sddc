@@ -17,7 +17,7 @@ _DIT_RENAMES = (
 )
 
 
-def rename_dit_key(key, table="input.views.0.representation.embedding"):
+def rename_dit_key(key, table="input.embedding.embedding"):
     """One original DiT state key as the ModularDiT key (token table under ``table``)."""
     if key == "vocab_embed.embedding":
         return table
@@ -45,25 +45,24 @@ def published_mdlm_state(state_dict):
 
 
 def convert_hybrid_state_dict(state_dict):
-    """Rename an original CANDI hybrid layout (``backbone.*``, ``views.*`` or the older
-    ``branches.*``) to the view ModularDiT's keys."""
+    """Rename an original CANDI hybrid layout (``backbone.*``, ``views.*`` or
+    ``branches.*``) to the unified MultiViewInput + algorithm.views layout."""
     converted = {}
     for key, value in state_dict.items():
         rest = key
         if rest.startswith("branches."):
             suffix = rest[len("branches."):]
             if ".adapter." in suffix:
-                suffix = suffix.replace(".adapter.", ".representation.", 1)
+                rest = "inputs." + suffix.replace(".adapter.embedding", ".embedding.embedding", 1)
             else:
-                suffix = suffix.replace(".representation.", ".representation.state_representation.", 1)
-            rest = "views." + suffix
+                rest = "views." + suffix
         if rest.startswith("backbone.vocab_embed."):
-            continue  # The same tensor as the token view's table.
+            continue  # The same tensor as the token branch's table.
         if rest.startswith("backbone.feedback_table_adapter."):
-            rest = "input.feedback_table." + rest[len("backbone.feedback_table_adapter."):]
+            continue
         elif rest.startswith("backbone."):
             rest = rename_dit_key(rest[len("backbone."):])
-        elif rest.startswith("views."):
+        elif rest.startswith("inputs."):
             rest = "input." + rest
         elif rest.startswith("conditioning_adapter."):
             rest = "self_conditioning.adapter." + rest[len("conditioning_adapter."):]

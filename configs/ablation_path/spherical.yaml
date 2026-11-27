@@ -2,6 +2,7 @@
 # Geodesic spherical flow (S-FLM), with learned unit-normalized embeddings.
 defaults:
 - /information_path/path_schedule: adaptive
-- override /information_path/hybrid_view@model.views.content: spherical
+- override /information_path/hybrid_view@algorithm.views.content: spherical
+- override /denoising_task/model/view_input@model.input.inputs.content: spherical
 preparation:
   path_name: spherical

@@ -38,6 +38,20 @@ class RepresentationFeedback(nn.Module):
             return self.projection(table)
 
 
+class MultiViewFeedback(nn.Module):
+    """Expose a multi-view branch's clean-token inputs to shared token feedback."""
+
+    def __init__(self, slot, representation, vocab_size):
+        super().__init__()
+        # Store non-owning references so weights stay registered only on their owners.
+        object.__setattr__(self, "_slot", slot)
+        object.__setattr__(self, "_representation", representation)
+        self.register_buffer("probabilities", torch.eye(vocab_size), persistent=False)
+
+    def forward(self):
+        return self._slot.clean_embedding(self.probabilities, self._representation)
+
+
 class TokenFeedback(nn.Module):
     def __init__(
         self, algorithm, *, depth, loss_weight=1.0, detach=False
@@ -83,7 +97,27 @@ class TokenFeedback(nn.Module):
         representation = getattr(algorithm, "representation", None)
         if representation is None and hasattr(algorithm, "views"):
             representation = getattr(algorithm.views[0], "representation", None)
+        from core.models.inputs import MultiViewInput
+        from core.models.revealed_context import RevealedContextInput
+
         input_slot = getattr(model, "input", None)
+        if table is None and isinstance(input_slot, MultiViewInput):
+            source_index = (
+                0 if input_slot._token_input is None else input_slot._token_input
+            )
+            model.feedback_table_adapter = MultiViewFeedback(
+                input_slot.inputs[source_index],
+                algorithm.views[source_index].representation,
+                model.vocab_size,
+            )
+            table = model.feedback_embedding_table()
+        if table is None and isinstance(input_slot, RevealedContextInput):
+            model.feedback_table_adapter = RepresentationFeedback(
+                algorithm.views[0].representation,
+                input_slot.continuous.projection,
+                getattr(input_slot.continuous, "embedding", None),
+            )
+            table = model.feedback_embedding_table()
         input_projection = getattr(model, "input_projection", None) or getattr(
             input_slot, "projection", None
         )

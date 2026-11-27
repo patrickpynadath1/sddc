@@ -171,7 +171,8 @@ def test_gaussian_objective_training_uses_same_composition():
     config = compose(
         "gidd_corruption",
         {
-            "information_path/hybrid_view@model.views.content": "gaussian",
+            "information_path/hybrid_view@algorithm.views.content": "gaussian",
+            "denoising_task/model/view_input@model.input.inputs.content": "gaussian",
             "denoising_task/objective": "gaussian_forward_kl",
             **TINY16_SIZES,
             "training.ema": 0,

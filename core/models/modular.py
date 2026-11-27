@@ -13,177 +13,35 @@ from torch import nn
 from torch.nn import functional as F
 
 from .components import LayerOutput, TemperatureOutput
-from .gaussian_conditioning import INPUT_PRECONDITIONING, TIME_CONDITIONING, resolve_choice
-from .layers import DDiTBlock, DDiTFinalLayer, EmbeddingLayer, Rotary, TimestepEmbedder
+from .gaussian_conditioning import TIME_CONDITIONING
+from .inputs import (
+    CANDIContinuousInput,
+    EmbeddedProjectionInput,
+    LinearInput,
+    MultiViewInput,
+    SimplexInput,
+    TokenInput,
+    _build_slot as _build,
+    _path,
+)
+from .layers import DDiTBlock, DDiTFinalLayer, Rotary, TimestepEmbedder
 from .prediction import make_conditioning
 from .text_dit import TextDiT
 
-
-def _path(point):
-    """(alpha, sigma) of a Gaussian-style point, as float32 vectors."""
-    coefficients = point.coefficients
-    return coefficients.alpha.float(), coefficients.sigma.float()
-
-
-# Inputs ---------------------------------------------------------------------
-
-
-class TokenInput(nn.Module):
-    """Token ids (or a [B, L, V] logit state, via softmax) -> embeddings."""
-
-    state_kind = "tokens"
-
-    def __init__(self, vocab_size, hidden_size):
-        super().__init__()
-        self.embedding = EmbeddingLayer(hidden_size, vocab_size)
-
-    @property
-    def table(self):
-        return self.embedding.embedding
-
-    def forward(self, state, point):
-        return self.embedding(state)
-
-    def clean_embedding(self, probabilities):
-        table = self.table
-        if probabilities.shape[-1] > len(table):
-            raise ValueError("posterior vocabulary exceeds token table vocabulary")
-        with torch.autocast(probabilities.device.type, enabled=False):
-            return probabilities.float() @ table[: probabilities.shape[-1]].float()
-
-
-class SimplexInput(TokenInput):
-    """Simplex log-states: expected embedding, or the argmax token's."""
-
-    state_kind = "simplex"
-
-    def __init__(self, vocab_size, hidden_size, mode="expectation", precision="legacy", chunk_size=0):
-        super().__init__(vocab_size, hidden_size)
-        if mode not in {"expectation", "argmax"}:
-            raise ValueError("simplex input mode must be expectation or argmax")
-        self.mode, self.precision, self.chunk_size = mode, precision, chunk_size
-
-    def forward(self, state, point):
-        if self.mode == "argmax":
-            return self.embedding(state.argmax(-1)).masked_fill(
-                ~torch.isfinite(state).any(-1)[..., None], 0
-            )
-        from .simplex_projection import simplex_projection
-
-        return simplex_projection(state, self.table, self.precision, self.chunk_size)
-
-
-class LinearInput(nn.Module):
-    """Continuous state -> optional path preconditioning -> linear projection."""
-
-    state_kind = "continuous"
-
-    def __init__(self, state_dim, hidden_size, bias=True, preconditioning="none"):
-        super().__init__()
-        resolve_choice(INPUT_PRECONDITIONING, preconditioning, "preconditioning")
-        self.state_dim, self.preconditioning = state_dim, preconditioning
-        self.projection = nn.Linear(state_dim, hidden_size, bias=bool(bias))
-
-    def precondition(self, hidden, point):
-        if self.preconditioning == "none":
-            return hidden
-        alpha, sigma = _path(point)
-        return INPUT_PRECONDITIONING[self.preconditioning](hidden, alpha, sigma)
-
-    def forward(self, state, point):
-        return self.projection(self.precondition(state.float(), point))
-
-
-class EmbeddedProjectionInput(LinearInput):
-    """State @ normalized learned embedding -> preconditioning -> projection."""
-
-    def __init__(self, state_dim, hidden_size, input_dim=None, preconditioning="gaussian"):
-        nn.Module.__init__(self)
-        resolve_choice(INPUT_PRECONDITIONING, preconditioning, "preconditioning")
-        input_dim = input_dim or hidden_size
-        self.state_dim, self.preconditioning = state_dim, preconditioning
-        self.embedding = nn.Parameter(torch.empty(state_dim, input_dim))
-        nn.init.normal_(self.embedding, std=input_dim**-0.5)
-        with torch.no_grad():
-            for _ in range(64):
-                self.embedding.sub_(self.embedding.mean(0, keepdim=True))
-                self.embedding.div_(self.embedding.norm(dim=-1, keepdim=True).clamp_min(1e-12))
-            self.embedding.sub_(self.embedding.mean(0, keepdim=True))
-        self.projection = nn.Linear(input_dim, hidden_size)
-
-    def forward(self, state, point):
-        hidden = state.float() @ F.normalize(self.embedding.float(), dim=-1)
-        return self.projection(self.precondition(hidden, point))
-
-
-class ViewsInput(nn.Module):
-    """Several corrupted views of one sequence, embedded and fused (hybrid).
-
-    The first view with a token table provides
-    the network's token table; token feedback reads that table when its size
-    matches the vocabulary, else the representation's clean embeddings.
-    """
-
-    state_kind = "views"
-
-    def __init__(self, views, vocab_size, hidden_size, fusion=None):
-        super().__init__()
-        from collections.abc import Mapping
-
-        from core.representations.noisy_inputs import CleanEmbeddingTable
-
-        if isinstance(views, Mapping):
-            views = list(views.values())
-        if not views:
-            raise ValueError("a views input requires at least one view")
-        if any(view.representation is None for view in views):
-            raise ValueError("every view requires a representation")
-        self.views = nn.ModuleList(views)
-        self.fusion = fusion
-        token_view = next(
-            (v for v in views if getattr(v.representation, "embedding", None) is not None),
-            None,
-        )
-        # Index, not a reference: storing the Parameter here would register it twice.
-        self._token_view = None if token_view is None else views.index(token_view)
-        for view in views:
-            bind = getattr(view.representation, "bind_embedding", None)
-            if callable(bind):
-                bind(self.token_table)
-        if self.token_table is None or len(self.token_table) != vocab_size:
-            source = views[0] if token_view is None else token_view
-            self.feedback_table = CleanEmbeddingTable(source.representation, vocab_size)
-        else:
-            self.feedback_table = None
-
-    @property
-    def token_table(self):
-        if self._token_view is None:
-            return None
-        return self.views[self._token_view].representation.embedding
-
-    @property
-    def table(self):
-        return self.token_table if self.feedback_table is None else None
-
-    def feedback(self):
-        return self.token_table if self.feedback_table is None else self.feedback_table()
-
-    def forward(self, states, points):
-        if len(states) != len(self.views) or len(points) != len(self.views):
-            raise ValueError("one state and local point are required per view")
-        embeddings = [
-            view.representation.to_model_embedding(state, point)
-            for view, state, point in zip(self.views, states, points)
-        ]
-        if self.fusion is not None:
-            return self.fusion(states, points, embeddings, self.views)
-        return torch.stack(embeddings).sum(0)
-
-    def clean_embedding(self, probabilities):
-        return torch.stack(
-            [view.representation.clean_embedding(probabilities) for view in self.views]
-        ).sum(0)
+__all__ = [
+    "AdaLNHead",
+    "CANDIContinuousInput",
+    "EmbeddedProjectionInput",
+    "EmbeddingHead",
+    "LinearInput",
+    "ModularDiT",
+    "MultiViewInput",
+    "SelfConditioning",
+    "SimplexInput",
+    "TIME_COORDINATES",
+    "TimeConditioning",
+    "TokenInput",
+]
 
 
 # Time -----------------------------------------------------------------------
@@ -325,25 +183,15 @@ class EmbeddingHead(nn.Module):
 # Network --------------------------------------------------------------------
 
 
-def _build(factory, **dims):
-    """Call a Hydra partial (or class) with the dimensions it accepts."""
-    import inspect
-
-    target = getattr(factory, "func", factory)
-    accepted = inspect.signature(target).parameters
-    given = getattr(factory, "keywords", {})
-    return factory(**{k: v for k, v in dims.items() if k in accepted and k not in given})
-
-
 class ModularDiT(TextDiT):
-    """A DiT whose input, time, self-conditioning and output are slots."""
+    """A DiT whose input, time, self-conditioning and output are pure neural slots."""
 
     def __init__(
         self,
         vocab_size,
         time,
         output,
-        input=None,
+        input,
         hidden_size=512,
         cond_dim=128,
         n_blocks=8,
@@ -358,22 +206,19 @@ class ModularDiT(TextDiT):
         block_execution=None,
         autocast_cache=True,
         output_vocab_size=None,
-        views=None,
-        fusion=None,
     ):
         super().__init__(autocast_cache=autocast_cache)
         self.output_vocab_size = output_vocab_size
-        if (views is None) == (input is None):
-            raise ValueError("give exactly one of input (one state) or views (hybrid)")
-        if views is not None:
-            from functools import partial
-
-            input = partial(ViewsInput, views, fusion=fusion)
-        elif fusion is not None:
-            raise ValueError("fusion requires views")
+        if input is None:
+            raise ValueError("ModularDiT requires an input slot")
         if hidden_size % n_heads or (hidden_size // n_heads) % 2:
             raise ValueError("hidden_size must give an even integral head dimension")
-        dims = dict(vocab_size=vocab_size, hidden_size=hidden_size, cond_dim=cond_dim, state_dim=state_dim)
+        dims = dict(
+            vocab_size=vocab_size,
+            hidden_size=hidden_size,
+            cond_dim=cond_dim,
+            state_dim=state_dim,
+        )
         self.vocab_size, self.state_dim = vocab_size, state_dim
         self.input = _build(input, **dims)
         self.time = _build(time, **dims)
@@ -403,9 +248,13 @@ class ModularDiT(TextDiT):
 
             keywords = dict(self_conditioning.keywords)
             keywords.pop("enabled", None)
-            self_conditioning = partial(self_conditioning.func, *self_conditioning.args, **keywords)
+            self_conditioning = partial(
+                self_conditioning.func, *self_conditioning.args, **keywords
+            )
         self.self_conditioning = (
-            _build(self_conditioning, **dims) if self_conditioning is not None and enabled else None
+            _build(self_conditioning, **dims)
+            if self_conditioning is not None and enabled
+            else None
         )
         if block_execution is not None:
             self.block_execution = block_execution
@@ -415,13 +264,11 @@ class ModularDiT(TextDiT):
         return self.time.adaLN
 
     @property
-    def views(self):
-        return getattr(self.input, "views", None)
-
-    @property
     def token_table(self):
-        """The token embedding table (token input or the token view's), if any."""
-        return getattr(self.input, "token_table", None) if self.views is not None else getattr(self.input, "table", None)
+        """The token embedding table (token input or a multi-view token branch), if any."""
+        if getattr(self.input, "state_kind", None) == "views":
+            return getattr(self.input, "token_table", None)
+        return getattr(self.input, "table", None)
 
     @property
     def output_layer(self):
@@ -440,13 +287,25 @@ class ModularDiT(TextDiT):
     def output_width(self):
         """Logit width after any output-vocabulary slicing."""
         layer = getattr(self.output, "layer", None)
-        width = layer.linear.out_features if layer is not None else len(self.output.embedding)
+        width = (
+            layer.linear.out_features
+            if layer is not None
+            else len(self.output.embedding)
+        )
         return self.output_vocab_size or width
 
-    def prepare(self, states, points, global_time, *, self_condition=None, apply_conditioning=True):
+    def prepare(
+        self,
+        states,
+        points,
+        global_time,
+        *,
+        self_condition=None,
+        apply_conditioning=True,
+    ):
         """Noisy inputs -> (hidden, AdaLN condition), outside autocast."""
         with torch.autocast(states[0].device.type, enabled=False):
-            if self.views is not None:
+            if getattr(self.input, "state_kind", None) == "views":
                 hidden = self.input(states, points)
             elif len(states) != 1 or len(points) != 1:
                 raise ValueError("this input slot drives exactly one view")
@@ -460,24 +319,30 @@ class ModularDiT(TextDiT):
             hidden = self.time.add_to_input(hidden, condition)
         return hidden, condition
 
-    def clean_embedding(self, probabilities):
-        return self.input.clean_embedding(probabilities)
+    def clean_embedding(self, probabilities, representations=None):
+        if getattr(self.input, "state_kind", None) == "views":
+            return self.input.clean_embedding(probabilities, representations)
+        representation = representations[0] if representations else None
+        return self.input.clean_embedding(probabilities, representation)
 
-    def clean_hidden(self, probabilities):
+    def clean_hidden(self, probabilities, representations=None):
         """Inputs for an already-clean stream (block diffusion's prefix)."""
-        hidden = self.clean_embedding(probabilities)
+        hidden = self.clean_embedding(probabilities, representations)
         return hidden, self.time.clean_condition(len(hidden), hidden.device)
 
-    def clean_token_hidden(self, tokens, encode=None):
-        """Clean-stream inputs from token ids for a single-state input slot.
+    def clean_token_hidden(self, tokens, encode=None, representations=None):
+        """Clean-stream inputs from token ids.
 
-        Token tables embed the ids; other
-        slots run the encoded clean state at time 0, sigma 0, alpha 1 without
-        self-conditioning.
+        Multi-view inputs embed one-hot posteriors across branches using
+        ``representations``. Single-state token tables embed ids directly;
+        continuous slots run the encoded clean state at time 0, sigma 0, alpha 1
+        without self-conditioning.
         """
-        if self.views is not None:
+        if getattr(self.input, "state_kind", None) == "views":
             width = self.output_width
-            return self.clean_hidden(F.one_hot(tokens, width).float())
+            return self.clean_hidden(
+                F.one_hot(tokens, width).float(), representations=representations
+            )
         if isinstance(self.input, TokenInput):
             with torch.autocast(tokens.device.type, enabled=False):
                 hidden = self.input.embedding(tokens)
@@ -503,7 +368,9 @@ class ModularDiT(TextDiT):
         position_ids=None,
         hidden_only=False,
     ):
-        hidden, condition = self.prepare(states, points, global_time, self_condition=self_condition)
+        hidden, condition = self.prepare(
+            states, points, global_time, self_condition=self_condition
+        )
         return self.forward_hidden(
             hidden,
             condition,
@@ -515,11 +382,13 @@ class ModularDiT(TextDiT):
 
     def project_hidden(self, hidden, condition):
         logits = self.output(hidden, condition)
-        return logits if self.output_vocab_size is None else logits[..., : self.output_vocab_size]
+        return (
+            logits
+            if self.output_vocab_size is None
+            else logits[..., : self.output_vocab_size]
+        )
 
     def feedback_embedding_table(self):
         if hasattr(self, "feedback_table_adapter"):
             return self.feedback_table_adapter()
-        if self.views is not None:
-            return self.input.feedback()
         return getattr(self.input, "table", None)

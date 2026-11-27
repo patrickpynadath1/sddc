@@ -21,7 +21,7 @@ def test_adaptive_clock_training_sampling_and_checkpoint(family):
     config.model.n_heads = 2
     config.model.cond_dim = 8
     config.training.ema = 0
-    view = config.model.views.content
+    view = config.algorithm.views.content
     if family == "gaussian":
         view.schedule = view.schedule.base
     view.time_map = OmegaConf.load(ROOT / "configs/information_path/time_map/cdcd.yaml")

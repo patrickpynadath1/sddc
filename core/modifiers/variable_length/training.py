@@ -132,6 +132,7 @@ class VariableLengthDiffusion(nn.Module):
         logits_transform = self.algorithm._logits_transform(states, points)
         pathway = self.algorithm._pathway("training" if training else "sampling")
         nfe = 1
+        model_states, points, time = self.algorithm.model_inputs(states, points, time)
         if training and policy.enabled:
             selected = policy.select(len(valid), valid.device, self.model.training)
             if selected.any():
@@ -146,7 +147,7 @@ class VariableLengthDiffusion(nn.Module):
                     ),
                 ):
                     bootstrap, _, _ = forward_features(
-                        self.model, self.gap_head, states, points, time, valid
+                        self.model, self.gap_head, model_states, points, time, valid
                     )
                     value = policy.feedback(
                         bootstrap,
@@ -159,7 +160,7 @@ class VariableLengthDiffusion(nn.Module):
                     feedback = torch.where(selected[:, None, None], value, 0)
                 nfe += 1
         output, counts, gap_logits = forward_features(
-            self.model, self.gap_head, states, points, time, valid, feedback
+            self.model, self.gap_head, model_states, points, time, valid, feedback
         )
         token_log_probs = getattr(self.algorithm.predictor, pathway)(
             logits_transform(output.logits), observed

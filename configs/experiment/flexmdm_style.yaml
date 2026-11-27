@@ -5,11 +5,12 @@
 # Confidence sampling reuses our global entropy policy; no windowed decoding.
 defaults:
 - insertion_continuous
-- override /information_path/hybrid_view@model.views.content: masked
+- override /information_path/hybrid_view@algorithm.views.content: masked
+- override /denoising_task/model/view_input@model.input.inputs.content: masked
 - override /inference/sampler: insertion_entropy_bounded
 - _self_
 
-model:
+algorithm:
   views:
     content:
       schedule:
@@ -19,7 +20,7 @@ objective:
   weighting:
     _target_: core.objectives.weighting.KeepRateHazardWeighting
     # Identity view time map: derivative is with respect to global training time.
-    schedule: ${model.views.content.schedule}
+    schedule: ${algorithm.views.content.schedule}
 
 variable_length:
   predict_gap_tokens: false

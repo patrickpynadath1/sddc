@@ -80,7 +80,7 @@ def test_native_hydra_grid_and_manifest(tmp_path, reference):
         assert config["trainer"]["max_steps"] == 20000
         assert config["trainer"]["precision"] == "bf16-mixed"
         assert config["model"]["n_blocks"] == 8
-        assert config["model"]["views"]["content"]["time_map"]
+        assert config["algorithm"]["views"]["content"]["time_map"]
         assert not config["self_conditioning"]["enabled"]
         assert "difficulty" not in config["data"]
         assert "preparation" not in config
@@ -115,7 +115,7 @@ def test_collect_rejects_incomplete_export(tmp_path):
 
 def test_blurring_defaults_are_composed_before_export():
     config = compose(overrides=["+sweep=continuous", "information_path/content_view=blurring"])
-    view = config.model.views.content
+    view = config.algorithm.views.content
     assert "defaults" not in view
     assert view.schedule._target_ == "core.noise_schedules.blurring.BlurringSchedule"
     instance = instantiate(view)

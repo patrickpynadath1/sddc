@@ -15,9 +15,13 @@ FAMILIES = ("blurring", "gaussian", "spherical", "simplex", "masked", "uniform")
 def factorial_config(family):
     cfg = compose(
         "corruption_factorial",
-        {"information_path/hybrid_view@model.views.content": family, "data.difficulty": "hard"},
+        {
+            "information_path/hybrid_view@algorithm.views.content": family,
+            "denoising_task/model/view_input@model.input.inputs.content": family,
+            "data.difficulty": "hard",
+        },
     )
-    view = cfg.model.views.content
+    view = cfg.algorithm.views.content
     if family == "gaussian":
         schedule = compose(overrides={"information_path/noise_schedule": "cdcd_gaussian_adaptive"})
         base = compose(overrides={"information_path/noise_schedule": "one_hot_rank"}).noise_schedule
@@ -26,13 +30,14 @@ def factorial_config(family):
         schedule.noise_schedule.base = base
         view.schedule = OmegaConf.to_container(schedule.noise_schedule, resolve=False)
         view.representation = {
-            "_target_": "core.representations.noisy_inputs.ProjectedRepresentation",
+            "_target_": "core.representations.one_hot.OneHotRepresentation",
+            "vocab_size": "${task.vocab_size}",
+        }
+        cfg.model.input.inputs.content = {
+            "_target_": "core.models.inputs.LinearInput",
+            "_partial_": True,
             "state_dim": "${task.vocab_size}",
-            "hidden_size": "${model.hidden_size}",
-            "state_representation": {
-                "_target_": "core.representations.one_hot.OneHotRepresentation",
-                "vocab_size": "${task.vocab_size}",
-            },
+            "preconditioning": "gaussian",
         }
     elif family == "spherical":
         # Native default, not the adaptive/truncated historical Sudoku preset.

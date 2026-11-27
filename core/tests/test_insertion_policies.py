@@ -177,17 +177,19 @@ def test_uniform_confidence_policy_with_noise_births_and_feedback():
     from core.modifiers.hybrid.views import DiffusionView
     from core.processes.uniform_posterior import PosteriorUniformProcess
     from core.noise_schedules.log_linear import LogLinear
-    from core.representations.noisy_inputs import TokenRepresentation
+    from core.models.inputs import TokenInput
+    from core.representations.tokens import TokenRepresentation
     from core.samplers.hybrid_updates import DiscretePosteriorUpdate
 
     from core.tests import networks
 
     masked = masked_assembly(head=False, feedback=True)
     uniform = DiffusionView(
-        PosteriorUniformProcess(5), LogLinear(0), TokenRepresentation(5, 16), DiscretePosteriorUpdate()
+        PosteriorUniformProcess(5), LogLinear(0), TokenRepresentation(5), DiscretePosteriorUpdate()
     )
+    masked.algorithm.views = torch.nn.ModuleList([uniform])
     masked.algorithm.model = networks.token(
-        5, 16, 8, 1, 4, views=[uniform], self_conditioning=True, source="hidden"
+        5, 16, 8, 1, 4, inputs=[TokenInput(5, 16)], self_conditioning=True, source="hidden"
     )
     algo = VariableLengthDiffusion(masked.algorithm, 5, predict_gap_tokens=False)
     prompt = torch.tensor([[1, 0], [2, 0]])

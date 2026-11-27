@@ -76,9 +76,9 @@ def test_float32_full_vocabulary_log_normalization():
     ('float64', torch.float64), ('fp64', torch.float64),
 ])
 def test_precision_aliases_preserve_process_and_representation_state(precision, dtype):
-    from core.representations.noisy_inputs import SimplexRepresentation
+    from core.representations.simplex_state import SimplexStateRepresentation
     process = DirichletProcess(3, precision=precision, chunk_size=2)
-    representation = SimplexRepresentation(3, 8, state_precision=precision)
+    representation = SimplexStateRepresentation(3, state_precision=precision)
     tokens = torch.tensor([[0, 1, 2]])
     path = SimplexSchedule()(torch.tensor([0.5], dtype=torch.float64))
     state = process.corrupt(tokens, path)

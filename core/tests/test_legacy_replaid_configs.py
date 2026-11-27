@@ -115,7 +115,7 @@ def test_non_legacy_configs_pass_through_untouched():
 def test_hybrid_config_keeps_the_saved_recipe_values():
     module = TrainingModule(migrate_legacy_config(OmegaConf.create(legacy_hybrid())))
     algorithm = module.algorithm
-    content = algorithm.model.input.views[0]
+    content = algorithm.views[0]
     assert type(algorithm).__name__ == "DiffusionAlgorithm"
     assert algorithm.model.input.context_projection.weight.shape == (32, 4)
     assert algorithm.model.input.context_scale == 1.5
@@ -123,7 +123,7 @@ def test_hybrid_config_keeps_the_saved_recipe_values():
     assert float(content.schedule.gamma_min) == -11.0
     assert float(gamma_max) == pytest.approx(4.0)
     assert algorithm.time_sampler.clock_logits.shape == (8,)
-    assert type(algorithm.model.input.views[1].process.proposal).__name__ == "ForcedTargetMask"
+    assert type(algorithm.views[1].process.proposal).__name__ == "ForcedTargetMask"
     assert migrate_legacy_config(OmegaConf.create(legacy_hybrid())).sampler.steps == 3
 
 
@@ -138,17 +138,19 @@ def test_replaid_config_keeps_prompt_policy_and_schedule():
 
 
 def _legacy_hybrid_state(module):
-    """Write the module's state the way RePlaidHybrid did: shared clock under both views."""
+    """Write the module's state the way RePlaidHybrid did: views under model.input and shared clock under both views."""
     state = {}
     for key, value in module.state_dict().items():
         renames = {
-            "algorithm.model.input.views.0.schedule.gamma_min": "gamma_min",
-            "algorithm.model.input.views.0.schedule.gamma_delta_raw": "width_raw",
+            "algorithm.views.0.schedule.gamma_min": "gamma_min",
+            "algorithm.views.0.schedule.gamma_delta_raw": "width_raw",
             "algorithm.time_sampler.clock_logits": "clock_logits",
         }
         if key in renames:
             for view in (0, 1):
                 state[f"algorithm.model.input.views.{view}.schedule.clock.{renames[key]}"] = value
+        elif key.startswith("algorithm.views."):
+            state["algorithm.model.input.views." + key[len("algorithm.views."):]] = value
         else:
             state[key] = value
     return state
@@ -163,9 +165,12 @@ def test_legacy_hybrid_checkpoint_loads_into_the_rebuilt_module(tmp_path):
         for parameter in source.algorithm.parameters():
             parameter.normal_()
     names = [name for name, _ in source.algorithm.named_parameters()]
-    # The old parameter order put the bin logits right after the clock endpoints.
-    old = [n for n in names if n != "time_sampler.clock_logits"]
-    old.insert(old.index("model.input.views.0.schedule.gamma_delta_raw") + 1, "time_sampler.clock_logits")
+    # The old parameter order placed views (with bin logits after clock endpoints) right after continuous input.
+    moved = [n for n in names if n.startswith("views.")]
+    moved.insert(moved.index("views.0.schedule.gamma_delta_raw") + 1, "time_sampler.clock_logits")
+    rest = [n for n in names if n not in moved]
+    insert_at = max(i for i, n in enumerate(rest) if n.startswith("model.input.continuous.")) + 1
+    old = rest[:insert_at] + moved + rest[insert_at:]
     shadows = {n: torch.full_like(p, float(i)) for i, (n, p) in enumerate(source.algorithm.named_parameters())}
     checkpoint = {
         "core_format_version": 1,

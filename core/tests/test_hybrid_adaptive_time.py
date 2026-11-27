@@ -62,12 +62,15 @@ def test_simplex_hybrid_local_time_training_and_generation(kind, monkeypatch):
     from core.training.module import TrainingModule
     cfg = compose('hybrid', [
         'denoising_task/time_sampler=cdcd', 'time_sampler.adaptive=true',
-        'information_path/hybrid_view@model.views.first=simplex', f'information_path/hybrid_view@model.views.second={kind}',
+        'information_path/hybrid_view@algorithm.views.first=simplex',
+        'denoising_task/model/view_input@model.input.inputs.first=simplex',
+        f'information_path/hybrid_view@algorithm.views.second={kind}',
+        f'denoising_task/model/view_input@model.input.inputs.second={kind}',
         '+algorithm.adaptive_time_views=[0]', 'self_conditioning.enabled=true',
         'self_conditioning.source=hidden', 'self_conditioning.probability=0.9',
     ])
     assert list(cfg.algorithm.adaptive_time_views) == [0]
-    assert cfg.model.views.first.process._target_.endswith('.DirichletProcess')
+    assert cfg.algorithm.views.first.process._target_.endswith('.DirichletProcess')
     cfg.task = {'_target_': 'core.tests.test_entrypoint.TinyTask', 'vocab_size': 32, 'length': 8}
     backbone = cfg.model
     backbone.hidden_size = 32

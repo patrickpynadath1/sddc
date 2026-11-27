@@ -6,12 +6,10 @@ from core.samplers.hybrid_updates import (
     DiscretePosteriorUpdate,
     GaussianPosteriorUpdate,
 )
+from core.models.inputs import LinearInput, TokenInput
 from core.modifiers.hybrid.time_maps import IdentityTimeMap, PowerTimeMap
 from core.tests import networks
-from core.representations.noisy_inputs import (
-    TokenRepresentation,
-    ProjectedRepresentation,
-)
+from core.representations.tokens import TokenRepresentation
 from core.modifiers.self_conditioning.prediction import PredictionCoordinator
 from core.noise_schedules.candi_rank import CANDIRankSchedule
 from core.noise_schedules.linear_interpolation import LinearInterpolationSchedule
@@ -34,25 +32,28 @@ def make_algorithm(
     discrete = DiffusionView(
         AbsorbingProcess(vocab),
         LogLinear(0),
-        TokenRepresentation(vocab + 1, hidden, 0.5),
+        TokenRepresentation(vocab + 1),
         DiscretePosteriorUpdate(),
         IdentityTimeMap(),
     )
     gaussian = DiffusionView(
         second_process or GaussianProcess(),
         second_schedule or LinearInterpolationSchedule(),
-        ProjectedRepresentation(
-            vocab,
-            hidden,
-            0.5,
-            bias=False,
-            state_representation=OneHotRepresentation(vocab),
-        ),
+        OneHotRepresentation(vocab),
         GaussianPosteriorUpdate(),
         time_map or IdentityTimeMap(),
     )
     model = networks.token(
-        vocab, hidden, 8, 1, 4, views=[discrete, gaussian], self_conditioning=self_conditioning
+        vocab,
+        hidden,
+        8,
+        1,
+        4,
+        inputs=[
+            TokenInput(vocab + 1, hidden, scale=0.5),
+            LinearInput(vocab, hidden, bias=False, preconditioning="gaussian", scale=0.5),
+        ],
+        self_conditioning=self_conditioning,
     )
     prediction = PredictionCoordinator(
         enabled=self_conditioning, probability=1, evaluation_probability=1
@@ -64,6 +65,7 @@ def make_algorithm(
         CrossEntropy(),
         length=7,
         prediction=prediction,
+        views=[discrete, gaussian],
     )
 
 

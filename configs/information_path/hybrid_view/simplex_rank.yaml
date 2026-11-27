@@ -1,5 +1,5 @@
 # @package hybrid_view
-_target_: core.modifiers.hybrid.views.DiffusionView
+_target_: core.algorithms.views.DiffusionView
 process:
   _target_: core.processes.dirichlet.DirichletProcess
   vocab_size: ${task.vocab_size}
@@ -17,9 +17,8 @@ schedule:
     pivot: 0.8
     epsilon: 1.0
 representation:
-  _target_: core.representations.noisy_inputs.SimplexRepresentation
+  _target_: core.representations.simplex_state.SimplexStateRepresentation
   vocab_size: ${task.vocab_size}
-  hidden_size: ${model.hidden_size}
 update:
   _target_: core.samplers.hybrid_updates.SimplexPosteriorUpdate
   churn: 1.0

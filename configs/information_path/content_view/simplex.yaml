@@ -1,5 +1,6 @@
 # @package _global_
 defaults:
-- override /information_path/hybrid_view@model.views.content: simplex
+- override /information_path/hybrid_view@algorithm.views.content: simplex
+- override /denoising_task/model/view_input@model.input.inputs.content: simplex
 preparation:
   content_name: simplex

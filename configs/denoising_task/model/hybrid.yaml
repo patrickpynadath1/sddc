@@ -1,7 +1,7 @@
 # @package model
 defaults:
-- /information_path/hybrid_view@views.first: gaussian
-- /information_path/hybrid_view@views.second: masked
+- /denoising_task/model/view_input@input.inputs.first: gaussian
+- /denoising_task/model/view_input@input.inputs.second: masked
 _target_: core.models.modular.ModularDiT
 vocab_size: ${task.vocab_size}
 hidden_size: 512
@@ -11,6 +11,10 @@ n_heads: 8
 dropout: 0.1
 tie_word_embeddings: false
 block_adaLN: true
+input:
+  _target_: core.models.inputs.MultiViewInput
+  _partial_: true
+  fusion: null
 time:
   _target_: core.models.modular.TimeConditioning
   _partial_: true
@@ -26,5 +30,4 @@ self_conditioning:
   enabled: ${self_conditioning.enabled}
   source: ${self_conditioning.source}
   initialization: zero
-fusion: null
 output_vocab_size: null

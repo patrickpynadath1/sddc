@@ -45,7 +45,8 @@ def build_algorithm(family, discrete, sc):
     cfg = compose(
         "corruption_factorial",
         [
-            f"information_path/hybrid_view@model.views.content={family}",
+            f"information_path/hybrid_view@algorithm.views.content={family}",
+            f"denoising_task/model/view_input@model.input.inputs.content={family}",
             *TINY16,
             f"self_conditioning.enabled={str(sc != 'none').lower()}",
             f"self_conditioning.source={sc if sc != 'none' else 'hidden'}",
@@ -54,14 +55,20 @@ def build_algorithm(family, discrete, sc):
     if discrete:
         OmegaConf.update(
             cfg,
-            "model.views.discrete",
+            "algorithm.views.discrete",
             OmegaConf.load(f"configs/information_path/hybrid_view/{discrete}.yaml"),
+            force_add=True,
+        )
+        OmegaConf.update(
+            cfg,
+            "model.input.inputs.discrete",
+            OmegaConf.load(f"configs/denoising_task/model/view_input/{discrete}.yaml"),
             force_add=True,
         )
     if family == "simplex":
         # These historical snapshots used FP64 states. Production presets now
         # default to FP32, which has separate precision/gradient coverage.
-        cfg.model.views.content.process.precision = "float64"
+        cfg.algorithm.views.content.process.precision = "float64"
     return instantiate(cfg.algorithm).eval()
 
 

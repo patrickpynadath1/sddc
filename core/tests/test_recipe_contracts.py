@@ -158,6 +158,8 @@ def test_core_algorithms_have_no_circular_hybrid_modifier_imports_or_bind_views(
     from core.models.modular import ModularDiT
 
     assert not hasattr(ModularDiT, "bind_views")
+    assert not hasattr(ModularDiT, "views")
+    assert not (ROOT / "core" / "representations" / "noisy_inputs.py").exists()
     algo_dir = ROOT / "core" / "algorithms"
     for path in sorted(algo_dir.glob("*.py")):
         text = path.read_text()
@@ -170,5 +172,22 @@ def test_core_algorithms_have_no_circular_hybrid_modifier_imports_or_bind_views(
         "selected_gradients",
         "fixed_feedback",
         "own_views",
+        "model.views",
     ):
         assert banned not in diffusion_src, f"legacy hook {banned!r} still in diffusion.py"
+
+
+@pytest.mark.parametrize(
+    "preset",
+    ["hybrid", "candi_hybrid", "uniform_simplex_hybrid", "replaid_hybrid", "corruption_factorial"],
+)
+def test_all_hybrid_presets_own_views_solely_on_algorithm(preset):
+    from hydra.utils import instantiate
+    from core.sweeps.configuration import compose
+    from core.tests.networks import TINY16_MAP
+
+    cfg = compose(preset, {**TINY16_MAP, "training.ema": 0})
+    algo = instantiate(cfg.algorithm)
+    assert len(algo.views) >= 1
+    assert not hasattr(algo.model, "views")
+    assert not hasattr(algo.model.input, "views")

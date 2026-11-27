@@ -106,11 +106,14 @@ def test_process_geometry_and_churn(family, hybrid):
     from core.tests.networks import TINY16
     from omegaconf import OmegaConf
     cfg=compose('corruption_factorial',[
-        f'information_path/hybrid_view@model.views.content={family}',
+        f'information_path/hybrid_view@algorithm.views.content={family}',
+        f'denoising_task/model/view_input@model.input.inputs.content={family}',
         *TINY16,'task.vocab_size=12','task.length=8','training.ema=0'])
     if hybrid:
-        OmegaConf.update(cfg,'model.views.discrete',OmegaConf.load(
+        OmegaConf.update(cfg,'algorithm.views.discrete',OmegaConf.load(
             'configs/information_path/hybrid_view/masked.yaml'),force_add=True)
+        OmegaConf.update(cfg,'model.input.inputs.discrete',OmegaConf.load(
+            'configs/denoising_task/model/view_input/masked.yaml'),force_add=True)
     algo=instantiate(cfg.algorithm).eval()
     assert len(algo.views) == (2 if hybrid else 1)
     tokens=torch.randint(0,12,(2,8))

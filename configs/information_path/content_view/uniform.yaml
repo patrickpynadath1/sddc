@@ -1,5 +1,6 @@
 # @package _global_
 defaults:
-- override /information_path/hybrid_view@model.views.content: uniform
+- override /information_path/hybrid_view@algorithm.views.content: uniform
+- override /denoising_task/model/view_input@model.input.inputs.content: uniform
 preparation:
   content_name: uniform

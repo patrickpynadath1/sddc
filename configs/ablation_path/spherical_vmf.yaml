@@ -2,6 +2,7 @@
 # Alternative vMF probability-flow construction, distinct from geodesic S-FLM.
 defaults:
 - /information_path/path_schedule: adaptive
-- override /information_path/hybrid_view@model.views.content: vmf
+- override /information_path/hybrid_view@algorithm.views.content: vmf
+- override /denoising_task/model/view_input@model.input.inputs.content: vmf
 preparation:
   path_name: spherical_vmf

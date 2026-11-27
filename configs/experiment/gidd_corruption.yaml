@@ -3,5 +3,6 @@
 # This is not the paper's GIDD ELBO or its reweighted GIDD+ objective.
 defaults:
 - corruption_factorial
-- override /information_path/hybrid_view@model.views.content: gidd
+- override /information_path/hybrid_view@algorithm.views.content: gidd
+- override /denoising_task/model/view_input@model.input.inputs.content: gidd
 - _self_

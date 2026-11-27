@@ -2,7 +2,8 @@
 # Feature PCA only; positional DCT blur is deliberately not composed here.
 defaults:
 - corruption_factorial
-- override /information_path/hybrid_view@model.views.content: pca_blurring
+- override /information_path/hybrid_view@algorithm.views.content: pca_blurring
+- override /denoising_task/model/view_input@model.input.inputs.content: pca_blurring
 - override /task: sudoku
 - override /inference/sampler: forward_resampling
 - override /denoising_task/time_sampler: cdcd

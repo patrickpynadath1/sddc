@@ -1,0 +1,6 @@
+# @package view_input
+_target_: core.models.inputs.TokenInput
+_partial_: true
+vocab_size:
+  _target_: operator.add
+  _args_: ["${task.vocab_size}", 1]

@@ -95,14 +95,16 @@ def test_rank_schedule_hybrid_train_and_generate(family, discrete, sc):
     config = compose(
         "corruption_factorial",
         {
-            "information_path/hybrid_view@model.views.content": family + "_rank",
+            "information_path/hybrid_view@algorithm.views.content": family + "_rank",
+            "denoising_task/model/view_input@model.input.inputs.content": family + "_rank",
             **TINY16_SIZES,
             "training.ema": 0,
             "self_conditioning.enabled": sc,
             "sampler.steps": 3,
         },
     )
-    config.model.views.discrete = OmegaConf.load(f"configs/information_path/hybrid_view/{discrete}.yaml")
+    config.algorithm.views.discrete = OmegaConf.load(f"configs/information_path/hybrid_view/{discrete}.yaml")
+    config.model.input.inputs.discrete = OmegaConf.load(f"configs/denoising_task/model/view_input/{discrete}.yaml")
     algorithm = TrainingModule(config).algorithm
     tokens = torch.randint(0, 12, (2, 8))
     mask = torch.ones_like(tokens, dtype=torch.bool)

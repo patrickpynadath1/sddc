@@ -44,7 +44,7 @@ def test_ema_missing_or_wrong_shape_fails_explicitly():
 
 
 ORIGINAL_NAMES = [
-    ("model.input.views.0.representation.embedding", "backbone.vocab_embed.embedding"),
+    ("model.input.inputs.0.embedding.embedding", "backbone.vocab_embed.embedding"),
     ("model.time.embedder.", "backbone.sigma_map."),
     ("model.rotary_emb.", "backbone.rotary_emb."),
     ("model.blocks.", "backbone.blocks."),
@@ -57,7 +57,7 @@ def candi_module(seed, n_blocks=1):
     from core.training.module import TrainingModule
 
     config = compose("candi_hybrid", {
-        "model.hidden_size": 32, "model.n_heads": 2, "model.cond_dim": 16, "model.dropout": 0, "model.n_blocks": n_blocks, "model.views.0.representation.hidden_size": 32,
+        "model.hidden_size": 32, "model.n_heads": 2, "model.cond_dim": 16, "model.dropout": 0, "model.n_blocks": n_blocks,
         "training.ema": 0.9, "sampler.steps": 40,
     })
     torch.manual_seed(seed)
@@ -129,7 +129,7 @@ def test_mapper_rejects_unmapped_parameters_and_shape_mismatch():
     saved, _ = original_checkpoint(module)
     state = legacy_candi_state(saved)
     mapped = map_legacy_candi_state(state, module.algorithm)
-    assert torch.equal(mapped["model.input.views.1.representation.embedding"], state["backbone.vocab_embed.embedding"])
+    assert torch.equal(mapped["model.input.inputs.0.embedding.embedding"], state["backbone.vocab_embed.embedding"])
     del state["backbone.output_layer.linear.weight"]
     with pytest.raises(ValueError, match="unmapped trainable"):
         map_legacy_candi_state(state, module.algorithm)
@@ -137,5 +137,5 @@ def test_mapper_rejects_unmapped_parameters_and_shape_mismatch():
     state["backbone.sigma_map.mlp.0.weight"] = torch.zeros(3, 5)
     with pytest.raises(ValueError, match="shape mismatch"):
         map_legacy_candi_state(state, module.algorithm)
-    with pytest.raises(TypeError, match="view-input ModularDiT"):
+    with pytest.raises(TypeError, match="multi-view ModularDiT"):
         map_legacy_candi_state(state, nn.Linear(2, 2))

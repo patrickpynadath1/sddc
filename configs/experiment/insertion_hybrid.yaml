@@ -1,5 +1,7 @@
 # @package _global_
 defaults:
+- /information_path/hybrid_view@algorithm.views.first: gaussian
+- /information_path/hybrid_view@algorithm.views.second: masked
 - override /denoising_task/algorithm: hybrid_diffusion
 - override /denoising_task/model: hybrid
 - override /inference/sampler: insertion

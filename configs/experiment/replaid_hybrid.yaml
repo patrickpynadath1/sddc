@@ -4,8 +4,8 @@
 # share one local time drawn from a learned importance density; revealed tokens
 # feed a clean-context input slot. See docs/methods/replaid-hybrid.md.
 defaults:
-- /information_path/hybrid_view@model.input.views.content: learned_log_snr_gaussian
-- /information_path/hybrid_view@model.input.views.revealed: forced_target_mask
+- /information_path/hybrid_view@algorithm.views.content: learned_log_snr_gaussian
+- /information_path/hybrid_view@algorithm.views.revealed: forced_target_mask
 - override /denoising_task/model: continuous_dit
 - override /denoising_task/model/input@model.input: revealed_context
 - override /denoising_task/model/output@model.output: adaln
@@ -38,12 +38,12 @@ model:
 optimizer:
   groups:
   - patterns:
-    - model.input.views.0.representation.table
+    - views.0.representation.table
     - time_sampler.clock_logits
     lr: 0.01
     weight_decay: 0.0
   - patterns:
-    - model.input.views.0.schedule.gamma_min
-    - model.input.views.0.schedule.gamma_delta_raw
+    - views.0.schedule.gamma_min
+    - views.0.schedule.gamma_delta_raw
     lr: 0.01
     weight_decay: 0.0

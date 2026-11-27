@@ -9,5 +9,36 @@ parameterization:
   mask_index: null
 algorithm:
   synchronize_committed: true
+  views:
+  - _target_: core.algorithms.views.DiffusionView
+    update:
+      _target_: core.samplers.hybrid_updates.DiscretePosteriorUpdate
+    name: masking
+    process:
+      _target_: core.processes.absorbing.AbsorbingProcess
+      mask_index: ${token_space.mask_index}
+    schedule:
+      _target_: core.noise_schedules.log_linear.LogLinear
+      epsilon: 0.001
+    representation:
+      _target_: core.representations.tokens.TokenRepresentation
+      vocab_size: ${token_space.model_vocab_size}
+  - _target_: core.algorithms.views.DiffusionView
+    update:
+      _target_: core.samplers.hybrid_updates.GaussianPosteriorUpdate
+    name: gaussian
+    process:
+      _target_: core.processes.candi_gaussian.CANDIGaussianProcess
+    schedule:
+      _target_: core.noise_schedules.candi_rank.CANDIRankSchedule
+      vocab_size: ${task.vocab_size}
+      min_percentile: 0.05
+      max_percentile: 0.4
+    time_map:
+      _target_: core.modifiers.hybrid.time_maps.LinearTimeMap
+      scale: 0.999
+    representation:
+      _target_: core.representations.one_hot.OneHotRepresentation
+      vocab_size: ${task.vocab_size}
 evaluation:
   use_ema: true

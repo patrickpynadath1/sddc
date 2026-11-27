@@ -1,5 +1,6 @@
 # @package _global_
 defaults:
-- override /information_path/hybrid_view@model.views.content: gaussian_one_hot
+- override /information_path/hybrid_view@algorithm.views.content: gaussian_one_hot
+- override /denoising_task/model/view_input@model.input.inputs.content: gaussian_one_hot
 preparation:
   representation_name: one_hot

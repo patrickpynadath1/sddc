@@ -1,5 +1,6 @@
 # @package _global_
 defaults:
-- override /information_path/hybrid_view@model.views.content: masked
+- override /information_path/hybrid_view@algorithm.views.content: masked
+- override /denoising_task/model/view_input@model.input.inputs.content: masked
 preparation:
   content_name: masked

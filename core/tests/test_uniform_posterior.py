@@ -100,8 +100,9 @@ def test_hybrid_branch_selects_posterior_reverse():
 
 
 def test_hybrid_uniform_posterior_training_sampling_and_plugin_rejection():
+    from core.models.inputs import TokenInput
     from core.modifiers.hybrid.training import HybridDiffusion
-    from core.representations.noisy_inputs import TokenRepresentation
+    from core.representations.tokens import TokenRepresentation
     from core.tests import networks
     from core.noise_schedules.log_linear import LogLinear
     from core.objectives.cross_entropy import CrossEntropy
@@ -113,16 +114,17 @@ def test_hybrid_uniform_posterior_training_sampling_and_plugin_rejection():
         branch = DiffusionView(
             process,
             LogLinear(0.001),
-            TokenRepresentation(4, 16),
+            TokenRepresentation(4),
             DiscretePosteriorUpdate(),
         )
-        model = networks.token(4, 16, 8, 1, 2, views=[branch])
+        model = networks.token(4, 16, 8, 1, 2, inputs=[TokenInput(4, 16)])
         return HybridDiffusion(
             model,
             PosteriorParameterization(),
             UniformTimeSampler(0.001, False),
             CrossEntropy(),
             length=6,
+            views=[branch],
         )
 
     with pytest.raises(TypeError, match="uniform_posterior"):

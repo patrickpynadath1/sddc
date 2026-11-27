@@ -112,10 +112,10 @@ def migrate_legacy_config_dict(saved, compose=None):
         _overlay(out["model"], model, "model")
         model_input["context_scale"] = old.get("context_scale", "unit_embedding")
         clock = old["clock"]
-        content = model_input["views"]["content"]
+        content = out["algorithm"]["views"]["content"]
         content["schedule"].update(gamma_min=clock["lower"], gamma_max=clock["upper"])
         _overlay(content["process"], old["process"], "process")
-        revealed = model_input["views"]["revealed"]["process"]
+        revealed = out["algorithm"]["views"]["revealed"]["process"]
         _overlay(revealed["proposal"], old["corruption"], "corruption")
         out["time_sampler"].update(bins=clock["bins"], uniform_mix=clock["uniform_mix"])
     # Parameter names moved, so only the optimizer groups follow the preset.
@@ -172,8 +172,8 @@ def migrate_legacy_checkpoint(checkpoint, module):
 
 _CLOCK = "model.input.views.{view}.schedule.clock."
 _RENAMES = {
-    "gamma_min": "model.input.views.0.schedule.gamma_min",
-    "width_raw": "model.input.views.0.schedule.gamma_delta_raw",
+    "gamma_min": "views.0.schedule.gamma_min",
+    "width_raw": "views.0.schedule.gamma_delta_raw",
     "clock_logits": "time_sampler.clock_logits",
 }
 
@@ -187,6 +187,8 @@ def rename_replaid_key(key):
         stem = _CLOCK.format(view=view)
         if key.startswith(stem) and key[len(stem):] in _RENAMES:
             return prefix + _RENAMES[key[len(stem):]]
+    if key.startswith("model.input.views."):
+        return prefix + "views." + key[len("model.input.views."):]
     return prefix + key
 
 
@@ -201,11 +203,19 @@ def migrate_replaid_hybrid_state_dict(state_dict):
 
 
 def _legacy_parameter_order(names):
-    """The old parameter order: bin logits right after the clock endpoints."""
+    """The old parameter order: views (with bin logits after clock endpoints) sat right after model.input.continuous."""
     logits = _RENAMES["clock_logits"]
-    old = [name for name in names if name != logits]
-    old.insert(old.index(_RENAMES["width_raw"]) + 1, logits)
-    return old
+    moved = [name for name in names if name.startswith("views.")]
+    if _RENAMES["width_raw"] in moved and logits in names:
+        moved.insert(moved.index(_RENAMES["width_raw"]) + 1, logits)
+    elif logits in names:
+        moved.append(logits)
+    rest = [name for name in names if name not in moved]
+    insert_at = 0
+    for index, name in enumerate(rest):
+        if name.startswith("model.input.continuous."):
+            insert_at = index + 1
+    return rest[:insert_at] + moved + rest[insert_at:]
 
 
 def migrate_replaid_hybrid_checkpoint(checkpoint, module):

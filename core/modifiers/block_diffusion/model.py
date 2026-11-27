@@ -13,15 +13,35 @@ from .layout import make_layout
 from core.modifiers.encoder_decoder import EncoderDecoderModel
 
 
-def view_stream_inputs(model, states, points, time, self_condition, clean, clean_encoder=None):
+def view_stream_inputs(
+    model,
+    states,
+    points,
+    time,
+    self_condition,
+    clean,
+    clean_encoder=None,
+    representations=None,
+):
     """(noisy hidden, noisy condition, clean hidden, clean condition) for a ModularDiT."""
-    noisy, noisy_condition = model.prepare(states, points, time, self_condition=self_condition)
-    clean_hidden, clean_condition = model.clean_token_hidden(clean, clean_encoder)
+    noisy, noisy_condition = model.prepare(
+        states, points, time, self_condition=self_condition
+    )
+    clean_hidden, clean_condition = model.clean_token_hidden(
+        clean, clean_encoder, representations=representations
+    )
     return noisy, noisy_condition, clean_hidden, clean_condition
 
 
 class BlockDiffusionModel(nn.Module):
-    def __init__(self, model, block_size, clean_encoder=None, x0_causal=True):
+    def __init__(
+        self,
+        model,
+        block_size,
+        clean_encoder=None,
+        x0_causal=True,
+        representations=None,
+    ):
         super().__init__()
         from core.contracts import IncompatibleRecipeError
 
@@ -31,7 +51,7 @@ class BlockDiffusionModel(nn.Module):
                 "block diffusion requires a model with fused-stream hidden interfaces"
             )
         if (
-            input_model.views is None
+            getattr(input_model.input, "state_kind", None) != "views"
             and not isinstance(input_model.input, TokenInput)
             and input_model.time.coordinate.startswith("negative_log_keep")
         ):
@@ -45,6 +65,7 @@ class BlockDiffusionModel(nn.Module):
         self.block_size = block_size
         self.x0_causal = x0_causal
         self.clean_encoder = clean_encoder
+        self._representations = None if representations is None else tuple(representations)
         self._training_block_size = ContextVar("training_block_size", default=None)
         self._clean = ContextVar("block_diffusion_clean", default=None)
         self.last_clean_logits = None
@@ -226,7 +247,14 @@ class BlockDiffusionModel(nn.Module):
             return None
         clean, offset, _cache = current
         noisy_hidden, noisy_condition, clean_hidden, clean_condition = view_stream_inputs(
-            self.model, states, points, time, conditioning, clean, self.clean_encoder
+            self.model,
+            states,
+            points,
+            time,
+            conditioning,
+            clean,
+            self.clean_encoder,
+            representations=self._representations,
         )
         boundary = head.left_boundary.to(noisy_hidden).expand(len(noisy_hidden), 1, -1)
         noisy_hidden = torch.cat([boundary, noisy_hidden], 1)
@@ -308,7 +336,14 @@ class BlockDiffusionModel(nn.Module):
     ):
         batch, clean_length = clean.shape
         noisy, noisy_condition, clean_hidden, clean_condition = view_stream_inputs(
-            self.model, states, points, time, conditioning, clean, self.clean_encoder
+            self.model,
+            states,
+            points,
+            time,
+            conditioning,
+            clean,
+            self.clean_encoder,
+            representations=self._representations,
         )
         boundary = head.left_boundary.to(noisy).expand(len(noisy), 1, -1)
         noisy = torch.cat([boundary, noisy], 1)
@@ -384,7 +419,14 @@ class BlockDiffusionModel(nn.Module):
         )
         states, points, global_time = inputs
         noisy_hidden, noisy_condition, clean_hidden, clean_condition = view_stream_inputs(
-            model, states, points, global_time, self_condition, clean, self.clean_encoder
+            model,
+            states,
+            points,
+            global_time,
+            self_condition,
+            clean,
+            self.clean_encoder,
+            representations=self._representations,
         )
         return clean_hidden, clean_condition, noisy_hidden, noisy_condition
 

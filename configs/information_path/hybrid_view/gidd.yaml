@@ -1,5 +1,5 @@
 # @package hybrid_view
-_target_: core.modifiers.hybrid.views.DiffusionView
+_target_: core.algorithms.views.DiffusionView
 process:
   _target_: core.processes.gidd.GIDDProcess
   vocab_size: ${task.vocab_size}
@@ -8,10 +8,9 @@ schedule:
   p_uniform: 0.2
   gamma: 1.0
 representation:
-  _target_: core.representations.noisy_inputs.TokenRepresentation
+  _target_: core.representations.tokens.TokenRepresentation
   vocab_size:
     _target_: operator.add
     _args_: ["${task.vocab_size}", 1]
-  hidden_size: ${model.hidden_size}
 update:
   _target_: core.samplers.hybrid_updates.GIDDUpdate

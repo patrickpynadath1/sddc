@@ -73,7 +73,7 @@ def test_geometry_cdcd_training_and_sampling(path, feedback):
     assert algo.adaptive_time_views == (0,)
     assert isinstance(algo.views[0].time_map, IdentityTimeMap)
     if path != "simplex":
-        assert cfg.model.views.content.representation.state_representation.trainable
+        assert cfg.algorithm.views.content.representation.trainable
     tokens = torch.randint(0, cfg.task.vocab_size, (2, 8))
     mask = torch.ones_like(tokens, dtype=torch.bool)
     loss = algo.loss(tokens, mask, step=0, training=True)["loss"]

@@ -108,7 +108,7 @@ training step and samples three steps on CPU from a one-token prompt.
 54. block diffusion does not support denoiser-only self-conditioned rows (prediction.selected_gradients) or the recipe's optimizer parameter groups; use MDLM or Gau
 55. prediction policy and model must enable self-conditioning together
 56. HybridELBO does not support block sequence layouts
-57. block diffusion needs a network whose clean prefix has a time coordinate; negative_log_keep_floor reads a keep rate
+57. block diffusion needs a network whose clean prefix has a time coordinate; negative_log_keep reads a keep rate
 58. token feedback output vocabulary must match the token embedding table; score/velocity outputs need an explicit token readout
 59. self-conditioning requires an enabled prediction coordinator on this algorithm
 60. block diffusion requires a model with fused-stream hidden interfaces

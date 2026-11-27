@@ -53,17 +53,18 @@ def map_legacy_candi_state(state_dict, algorithm):
     from .checkpoint_imports import convert_hybrid_state_dict
 
     target = OrderedDict(algorithm.state_dict())
-    if not any(key.startswith("model.input.views.") for key in target):
-        raise TypeError("CANDI checkpoint import requires a view-input ModularDiT")
+    if not any(key.startswith("model.input.inputs.") for key in target):
+        raise TypeError("CANDI checkpoint import requires a multi-view ModularDiT")
     hybrid = {
         key: value for key, value in state_dict.items() if key not in {_TABLE_ALIAS}
     }
     for key in target:
         rest = key.removeprefix("model.input.")
-        if key.startswith("model.input.views.") and rest.endswith(".representation.embedding"):
+        if key.startswith("model.input.inputs.") and rest.endswith(".embedding.embedding"):
             hybrid[rest] = state_dict[_TABLE]
     converted = {
-        "model." + key: value for key, value in convert_hybrid_state_dict(hybrid).items()
+        (key if key.startswith("views.") else "model." + key): value
+        for key, value in convert_hybrid_state_dict(hybrid).items()
     }
     trainable = {
         key for key, value in algorithm.state_dict(keep_vars=True).items()

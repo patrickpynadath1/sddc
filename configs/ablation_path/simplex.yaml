@@ -1,6 +1,7 @@
 # @package _global_
 defaults:
 - /information_path/path_schedule: adaptive
-- override /information_path/hybrid_view@model.views.content: simplex
+- override /information_path/hybrid_view@algorithm.views.content: simplex
+- override /denoising_task/model/view_input@model.input.inputs.content: simplex
 preparation:
   path_name: simplex

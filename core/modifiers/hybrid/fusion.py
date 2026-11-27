@@ -32,7 +32,7 @@ class GatedFusion(nn.Module):
                 raise ValueError("fusion weights must be finite")
             self.weights.append(pair)
 
-    def forward(self, states, points, embeddings, views):
+    def forward(self, states, points, embeddings, views=None):
         del points, views
         if len(states) != len(self.weights) or len(embeddings) != len(self.weights):
             raise ValueError("one state and embedding are required per fusion weight")

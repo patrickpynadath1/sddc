@@ -29,16 +29,14 @@ def test_factorial_cells_are_balanced_and_use_the_intended_schedules():
         assert cfg.objective._target_.endswith("CrossEntropy")
         assert cfg.time_sampler._target_.endswith("UniformTimeSampler")
         assert not cfg.block_diffusion.enabled and not cfg.token_feedback.enabled
-        assert len(cfg.model.views) == 1
-        view = cfg.model.views.content
+        assert len(cfg.algorithm.views) == 1
+        view = cfg.algorithm.views.content
         if family == "spherical":
             assert view.schedule.auto_truncation is False
         if family == "gaussian":
             assert view.schedule._target_.endswith("CDCDGaussianSchedule")
             assert view.schedule.base.coupling == "linear"
-            assert view.representation.state_representation._target_.endswith(
-                "OneHotRepresentation"
-            )
+            assert view.representation._target_.endswith("OneHotRepresentation")
 
 
 @pytest.mark.parametrize("index", range(len(CELLS)))
@@ -92,7 +90,7 @@ def test_every_cell_backward_and_real_128_nfe_samplers(index):
 
 def test_adaptive_gaussian_feedback_and_checkpoint():
     cfg = tiny(next(c for family, _, c in CELLS if family == "gaussian"))
-    schedule = cfg.model.views.content.schedule
+    schedule = cfg.algorithm.views.content.schedule
     schedule.buffer_size = 32
     schedule.warmup_steps = 0
     schedule.refit_every = 1

@@ -3,7 +3,8 @@
 # Base CTMC probability-velocity update; no divergence-free corrector.
 defaults:
 - corruption_factorial
-- override /information_path/hybrid_view@model.views.content: masked
+- override /information_path/hybrid_view@algorithm.views.content: masked
+- override /denoising_task/model/view_input@model.input.inputs.content: masked
 - override /inference/sampler: dfm
 - _self_
 sampler:

@@ -1,12 +1,13 @@
 # @package _global_
 defaults:
+- /information_path/hybrid_view@algorithm.views.content: masked
 - override /denoising_task/algorithm: hybrid_diffusion
 - override /denoising_task/model: single_view
 - override /inference/sampler: hybrid
 - override /denoising_task/parameterization: unconstrained_posterior
 - override /denoising_task/objective: cross_entropy
 - override /task: maze
-- override /information_path/hybrid_view@model.views.content: masked
+- override /denoising_task/model/view_input@model.input.inputs.content: masked
 model:
   hidden_size: 256
   cond_dim: 64

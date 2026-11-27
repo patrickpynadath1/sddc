@@ -1,5 +1,5 @@
 # @package algorithm
-_target_: core.modifiers.hybrid.training.HybridDiffusion
+_target_: core.algorithms.diffusion.DiffusionAlgorithm
 model: ${model}
 predictor: ${parameterization}
 time_sampler: ${time_sampler}

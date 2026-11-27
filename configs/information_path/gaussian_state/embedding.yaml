@@ -1,5 +1,6 @@
 # @package _global_
 defaults:
-- override /information_path/hybrid_view@model.views.content: gaussian
+- override /information_path/hybrid_view@algorithm.views.content: gaussian
+- override /denoising_task/model/view_input@model.input.inputs.content: gaussian
 preparation:
   representation_name: embedding

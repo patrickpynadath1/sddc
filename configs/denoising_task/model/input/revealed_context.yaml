@@ -1,9 +1,10 @@
 # @package model.input
-# Two views (continuous content, then absorbing reveal): the continuous slot
-# embeds the noisy state, and revealed positions add a projection of their clean
-# embedding. Select the views under model.input.views, e.g.
-#   /information_path/hybrid_view@model.input.views.content: learned_log_snr_gaussian
-#   /information_path/hybrid_view@model.input.views.revealed: forced_target_mask
+# Pure neural input slot paired with two algorithm.views (continuous content,
+# then absorbing reveal): the continuous slot embeds the noisy state, and
+# revealed positions add a projection of their clean embedding. Select views under
+# algorithm.views, e.g.
+#   /information_path/hybrid_view@algorithm.views.content: learned_log_snr_gaussian
+#   /information_path/hybrid_view@algorithm.views.revealed: forced_target_mask
 _target_: core.models.revealed_context.RevealedContextInput
 _partial_: true
 # sqrt(dimension): clean context on the unit-embedding scale.

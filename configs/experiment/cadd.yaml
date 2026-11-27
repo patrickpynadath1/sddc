@@ -9,10 +9,11 @@ defaults:
 - hybrid
 - _self_
 model:
-  fusion:
-    _target_: core.modifiers.hybrid.fusion.GatedFusion
-    discrete_view: 1
-    mask_index: ${task.vocab_size}
-    weights:
-    - {masked: 1, revealed: 0}  # first: Gaussian embedding view
-    - {masked: 1, revealed: 1}  # second: masked token view
+  input:
+    fusion:
+      _target_: core.modifiers.hybrid.fusion.GatedFusion
+      discrete_view: 1
+      mask_index: ${task.vocab_size}
+      weights:
+      - {masked: 1, revealed: 0}  # first: Gaussian embedding view
+      - {masked: 1, revealed: 1}  # second: masked token view

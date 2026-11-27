@@ -77,20 +77,15 @@ class DiffusionAlgorithm(PosteriorDiffusion):
         super().__init__(prediction)
         if isinstance(views, Mapping):
             views = list(views.values())
-        if views is None and getattr(model, "views", None) is None:
+        if not views:
             raise IncompatibleRecipeError(
-                "DiffusionAlgorithm requires views on the algorithm or model"
-            )
-        if views is not None and getattr(model, "views", None) is not None:
-            raise IncompatibleRecipeValueError(
-                "give views either to the network or to the algorithm"
+                "DiffusionAlgorithm requires at least one DiffusionView in views"
             )
         if not callable(getattr(predictor, self._pathway("training"), None)):
             raise IncompatibleRecipeError(
                 f"DiffusionAlgorithm requires a parameterization with {self._pathway('training')}"
             )
-        resolved_views = model.views if views is None else views
-        for view in resolved_views:
+        for view in views:
             validate_adaptive_feedback(view.schedule, predictor)
             validate_adaptive_feedback(view.time_map, predictor)
             if (
@@ -105,8 +100,11 @@ class DiffusionAlgorithm(PosteriorDiffusion):
                     else f"{type(self).__name__} requires {self.prediction_kind} processes"
                 )
         self.model, self.predictor = model, predictor
-        if views is not None:
-            self._modules["views"] = torch.nn.ModuleList(views)
+        self.views = torch.nn.ModuleList(views)
+        input_slot = self._input_slot()
+        validate_views = getattr(input_slot, "validate_views", None)
+        if callable(validate_views):
+            validate_views(self.views)
         self.time_sampler, self.objective = time_sampler, objective
         self.length = length
         self.synchronize_committed = bool(synchronize_committed)
@@ -135,10 +133,11 @@ class DiffusionAlgorithm(PosteriorDiffusion):
             )
         self.validate_prediction()
 
-    @property
-    def views(self):
-        owned = self._modules.get("views")
-        return self.model.views if owned is None else owned
+    def _input_slot(self):
+        cursor = self.model
+        while hasattr(cursor, "model"):
+            cursor = cursor.model
+        return getattr(cursor, "input", None)
 
     def _snapshots(self, states, points):
         return tuple(
@@ -173,11 +172,16 @@ class DiffusionAlgorithm(PosteriorDiffusion):
         )
 
     def model_inputs(self, states, points, global_time):
+        prepare_states = getattr(self._input_slot(), "prepare_states", None)
+        if callable(prepare_states):
+            states = prepare_states(states, self.views)
         return states, points, global_time
 
     def prediction_mean(self, probabilities):
         # Exactly one fused vector is fed back, regardless of view count.
-        return self.model.clean_embedding(probabilities)
+        return self.model.clean_embedding(
+            probabilities, [view.representation for view in self.views]
+        )
 
     def _corrupt(
         self, tokens, points, corruption_mask, detached_rows=None, *, training=False

@@ -1,0 +1,4 @@
+# @package view_input
+_target_: core.models.inputs.SimplexInput
+_partial_: true
+vocab_size: ${task.vocab_size}

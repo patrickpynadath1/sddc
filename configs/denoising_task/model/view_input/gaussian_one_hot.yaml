@@ -1,0 +1,5 @@
+# @package view_input
+_target_: core.models.inputs.LinearInput
+_partial_: true
+state_dim: ${task.vocab_size}
+preconditioning: gaussian

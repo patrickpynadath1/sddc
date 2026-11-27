@@ -185,27 +185,29 @@ def test_revealed_context_reads_only_revealed_clean_tokens():
     from core.noise_schedules.log_linear import LogLinear
     from core.samplers.hybrid_updates import DiscretePosteriorUpdate, GaussianPosteriorUpdate
 
-    views = {
-        "content": DiffusionView(GaussianProcess(), LinearLogSNRSchedule(),
-                                 EmbeddingRepresentation(6, 4), GaussianPosteriorUpdate()),
-        "revealed": DiffusionView(AbsorbingProcess(6), LogLinear(0.0), TokenRepresentation(6),
-                                  DiscretePosteriorUpdate()),
-    }
-    slot = RevealedContextInput(views, partial(LinearInput, bias=False), hidden_size=8, context_scale="unit_embedding")
+    views = [
+        DiffusionView(GaussianProcess(), LinearLogSNRSchedule(),
+                      EmbeddingRepresentation(6, 4), GaussianPosteriorUpdate()),
+        DiffusionView(AbsorbingProcess(6), LogLinear(0.0), TokenRepresentation(6),
+                      DiscretePosteriorUpdate()),
+    ]
+    slot = RevealedContextInput(partial(LinearInput, bias=False), hidden_size=8, state_dim=4, context_scale="unit_embedding")
     assert slot.context_scale == 2.0
+    slot.validate_views(views)
     with pytest.raises(ValueError, match="state_dim"):
-        RevealedContextInput(views, partial(LinearInput), hidden_size=8, state_dim=5)
+        RevealedContextInput(partial(LinearInput), hidden_size=8, state_dim=5).validate_views(views)
     from core.modifiers.hybrid.views import point
 
     t = torch.full((1,), 0.5, dtype=torch.float64)
-    points = (point(views["content"], t), point(views["revealed"], t))
+    points = (point(views[0], t), point(views[1], t))
     state = torch.randn(1, 3, 4)
     tokens = torch.tensor([[1, 6, 2]])  # position 1 is masked
-    base = slot((state, tokens), points)
+    prepared = slot.prepare_states((state, tokens), views)
+    base = slot(prepared, points)
     continuous = slot.continuous(state, points[0])
     # Masked positions see only the noisy state; revealed ones add their token.
     torch.testing.assert_close(base[:, 1], continuous[:, 1])
-    clean = views["content"].representation.encode(tokens[:, [0, 2]]) * 2.0
+    clean = views[0].representation.encode(tokens[:, [0, 2]]) * 2.0
     torch.testing.assert_close(base[:, [0, 2]], continuous[:, [0, 2]] + slot.context_projection(clean))
 
 
@@ -248,6 +250,7 @@ def test_clean_fixed_feedback_in_training_bootstrap():
 
 def test_legacy_hybrid_key_names():
     old = "algorithm.model.input.views.1.schedule.clock.width_raw"
-    assert rename_replaid_key(old) == "algorithm.model.input.views.0.schedule.gamma_delta_raw"
+    assert rename_replaid_key(old) == "algorithm.views.0.schedule.gamma_delta_raw"
     assert rename_replaid_key("model.input.views.0.schedule.clock.clock_logits") == "time_sampler.clock_logits"
-    assert rename_replaid_key("own_views.0.schedule.bias") == "own_views.0.schedule.bias"
+    assert rename_replaid_key("model.input.views.0.representation.table") == "views.0.representation.table"
+    assert rename_replaid_key("views.0.schedule.bias") == "views.0.schedule.bias"

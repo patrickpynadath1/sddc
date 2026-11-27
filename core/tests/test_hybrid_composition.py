@@ -13,8 +13,10 @@ def compose_hybrid(first, second, feedback="none"):
     config = compose(
         "hybrid",
         [
-            f"information_path/hybrid_view@model.views.first={first}",
-            f"information_path/hybrid_view@model.views.second={second}",
+            f"information_path/hybrid_view@algorithm.views.first={first}",
+            f"denoising_task/model/view_input@model.input.inputs.first={first}",
+            f"information_path/hybrid_view@algorithm.views.second={second}",
+            f"denoising_task/model/view_input@model.input.inputs.second={second}",
             "model.hidden_size=16",
             "model.n_heads=2",
             "model.n_blocks=2",
@@ -139,9 +141,10 @@ def test_pre_modifier_checkpoint_weights_still_load(experiment):
     config = compose(experiment, {"model.n_blocks": 1})
     source = instantiate(config.algorithm)
     # Rebuild the pre-modifier HybridModel layout of these weights: a DiT
-    # backbone, branches with adapters, and the backbone's duplicate token table.
+    # backbone, branches with adapters, and views on the branches.
     legacy_names = [
-        ("model.input.views.", "model.branches."),
+        ("model.input.inputs.", "model.branches."),
+        ("views.", "model.branches."),
         ("model.time.embedder.", "model.backbone.sigma_map."),
         ("model.output.layer.", "model.backbone.output_layer."),
         ("model.self_conditioning.adapter.", "model.conditioning_adapter."),
@@ -153,12 +156,13 @@ def test_pre_modifier_checkpoint_weights_still_load(experiment):
             if key.startswith(new):
                 key = old + key[len(new):]
                 break
-        if key.startswith("model.input.feedback_table."):
-            continue  # Rebuilt from the representation, not stored separately.
-        saved[key.replace(".representation.embedding", ".adapter.embedding")] = value.clone()
+        saved[key.replace(".embedding.embedding", ".adapter.embedding")] = value.clone()
     target = instantiate(config.algorithm)
     hybrid = {key.removeprefix("model."): value for key, value in saved.items()}
-    converted = {"model." + key: value for key, value in convert_hybrid_state_dict(hybrid).items()}
+    converted = {
+        (key if key.startswith("views.") else "model." + key): value
+        for key, value in convert_hybrid_state_dict(hybrid).items()
+    }
     target.load_state_dict(converted, strict=True)
     for key, value in target.state_dict().items():
         torch.testing.assert_close(value, source.state_dict()[key])
@@ -168,7 +172,7 @@ def test_pre_modifier_checkpoint_weights_still_load(experiment):
 def test_gaussian_hybrid_default_updates_embedding_codebook(discrete):
     torch.manual_seed(42)
     algo, _ = compose_hybrid("gaussian", discrete)
-    table = algo.views[0].representation.state_representation.table
+    table = algo.views[0].representation.table
     assert isinstance(table, torch.nn.Parameter)
     optimizer = torch.optim.SGD(algo.parameters(), lr=0.1)
     tokens = torch.randint(0, 12, (2, 6))

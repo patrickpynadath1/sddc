@@ -60,12 +60,17 @@ def token(
     adaLN=False,
     self_conditioning=False,
     source="posterior_mean",
-    views=None,
+    inputs=None,
     fusion=None,
     coordinate="time",
     **options,
 ):
-    """configs/denoising_task/model/dit.yaml: token (or views) input, AdaLN head."""
+    """configs/denoising_task/model/dit.yaml: token (or multi-view) input, AdaLN head."""
+    input_slot = (
+        partial(modular.MultiViewInput, inputs, fusion=fusion)
+        if inputs is not None
+        else partial(modular.TokenInput)
+    )
     return modular.ModularDiT(
         vocab_size=vocab_size,
         hidden_size=hidden_size,
@@ -73,9 +78,7 @@ def token(
         n_blocks=n_blocks,
         n_heads=n_heads,
         dropout=dropout,
-        input=None if views is not None else partial(modular.TokenInput),
-        views=views,
-        fusion=fusion,
+        input=input_slot,
         time=partial(modular.TimeConditioning, coordinate=coordinate, adaLN=adaLN),
         output=partial(modular.AdaLNHead, adaLN=adaLN),
         block_adaLN=adaLN,

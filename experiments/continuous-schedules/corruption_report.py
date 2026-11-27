@@ -30,7 +30,7 @@ def codebook(view):
     """Unit-normalized learned token table, or None for the simplex path."""
     import torch
 
-    table = getattr(getattr(view.representation, "state_representation", None), "table", None)
+    table = getattr(view.representation, "table", None)
     if table is None:
         return None
     weight = table.weight if hasattr(table, "weight") else table

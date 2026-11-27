@@ -1,5 +1,6 @@
 # @package _global_
 defaults:
-- override /information_path/hybrid_view@model.views.content: blurring
+- override /information_path/hybrid_view@algorithm.views.content: blurring
+- override /denoising_task/model/view_input@model.input.inputs.content: blurring
 preparation:
   content_name: blurring
