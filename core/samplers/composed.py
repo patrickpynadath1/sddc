@@ -140,6 +140,7 @@ class ComposedSampler:
         counts = []
         churn_counts = []
         nfe = 0
+        last_committed_nfe = torch.zeros(batch, dtype=torch.long, device=prompt_tokens.device)
         source = points  # each step's destination is the next step's source
         for index in range(self.steps):
             churning = self.churn is not None and self.churn.probability(index, self.steps) > 0
@@ -149,13 +150,21 @@ class ComposedSampler:
                 )
                 churn_counts.append(reopened.sum(-1).cpu().tolist())
                 complete = complete & ~reopened.any(-1)
+            if self.commitment != "none" and not churning:
+                already_done = ~complete & committed.all(-1)
+                per_sample[already_done] = last_committed_nfe[already_done]
+                complete |= already_done
             active = (
                 generated & ~committed if self.commitment == "freeze" else generated
             )
             if self.commitment != "none":
                 active = active & ~complete[:, None]
-                if not active.any() and not churning:
-                    break
+                if not active.any():
+                    if not churning:
+                        break
+                    next_time = times[index + 1].expand(batch)
+                    source = algo.points(next_time, corruption_mask=generated)
+                    continue
             time, next_time = times[index].expand(batch), times[index + 1].expand(batch)
             destination = algo.points(next_time, corruption_mask=generated)
             logits = (
@@ -225,14 +234,20 @@ class ComposedSampler:
                     nfe += 1
             if self.commitment != "none":
                 output = torch.where(complete[:, None], output, next_output)
+                was_committed = committed.all(-1)
                 committed = next_committed
                 counts.append(selected.sum(-1).cpu().tolist())
-                newly_complete = ~complete & committed.all(-1)
-                if churning:
-                    newly_complete = torch.zeros_like(newly_complete)
-                per_sample[newly_complete] = nfe
-                complete |= newly_complete
+                newly_committed = ~complete & committed.all(-1)
+                # Record the step when a row most recently reached full commitment.
+                last_committed_nfe[newly_committed & (~was_committed | selected.any(-1))] = nfe
+                if not churning:
+                    per_sample[newly_committed] = nfe
+                    complete |= newly_committed
             source = destination
+        if self.commitment != "none":
+            already_done = ~complete & committed.all(-1)
+            per_sample[already_done] = last_committed_nfe[already_done]
+            complete |= already_done
         if self.final_denoise == "state":
             final_tokens, known = algo.views[state_views[0]].process.observed_tokens(states[state_views[0]])
             if not known.all():

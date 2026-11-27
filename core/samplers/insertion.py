@@ -178,10 +178,11 @@ class InsertionSampler:
                     )
                 )
             )
-            # Reuse the same token/position policies as ComposedSampler. A frozen
-            # commitment is an explicit clean token, independent of birth counts.
+            # Reuse the same token/position policies as ComposedSampler. Under
+            # freeze commitment, uncommitted positions keep their reverse update
+            # while committed positions are clamped to their chosen clean token.
             updated = tuple(
-                clamp(view, select_state(selected, value, old), committed_tokens, committed)
+                clamp(view, value, committed_tokens, committed)
                 if self.commitment == "freeze"
                 else clamp(view, select_state(selected, value, old), anchors, fixed)
                 for view, value, old in zip(algo.views, updated, states)

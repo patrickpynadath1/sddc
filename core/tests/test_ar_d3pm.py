@@ -124,7 +124,8 @@ def test_ar_unconditional_bos_eos_and_shifted_training():
         algo.generate(AutoregressiveSampler(), tokens, torch.zeros_like(tokens))
 
 
-def test_d3pm_matches_reference_interior_and_finite_first_step():
+def test_d3pm_matches_exact_categorical_kl_and_is_nonnegative():
+    torch.manual_seed(0)
     raw = torch.randn(2, 4, 5, requires_grad=True)
     prediction = raw.log_softmax(-1)
     reconstruction = torch.randn(2, 4, 5).log_softmax(-1)
@@ -134,24 +135,48 @@ def test_d3pm_matches_reference_interior_and_finite_first_step():
     T = 10
     dt = 1 / T
     time = (1 - keep[:, None]).clamp(0, 1 - 1e-4)
-    a = keep[:, None] + torch.zeros_like(state)
-    previous = time - dt + torch.zeros_like(state)
-    p = prediction[..., 4].exp()
-    logp = prediction.gather(-1, targets[..., None]).squeeze(-1)
-    norm = torch.log(a * p / time + 1)
-    expected = -reconstruction.gather(-1, targets[..., None]).squeeze(-1) + T * (
-        (dt / time) * (norm - logp)
-        + (1 - dt / time) * (norm - torch.log(previous * p / (time - dt) + 1))
-    ) * state.eq(4)
+    # Brute-force discrete KL(q(x_s | x_t=M, x_0) || p_theta(x_s | x_t=M))
+    # from the unnormalized D3PM parameterization over all V+1 classes.
+    probs = prediction.exp()
+    p_mask = probs[..., 4:5]
+    p_data = probs[..., :4]
+    u_data = dt * p_data
+    u_mask = (time - dt)[..., None] * (1 - p_mask) + p_mask
+    u_all = torch.cat([u_data, u_mask], dim=-1)
+    p_rev = u_all / u_all.sum(-1, keepdim=True)
+    q_rev = torch.zeros_like(p_rev)
+    q_rev.scatter_(-1, targets[..., None], (dt / time)[..., None].expand_as(targets[..., None]))
+    q_rev[..., 4] = (1 - dt / time).expand_as(targets)
+    kl = (q_rev * (q_rev.clamp_min(1e-30).log() - p_rev.clamp_min(1e-30).log())).sum(-1)
+    expected = -reconstruction.gather(-1, targets[..., None]).squeeze(-1) + T * kl * state.eq(4)
+
     objective = D3PMAbsorbingObjective(4, T)
     actual = objective(prediction, state, targets, keep, reconstruction)
-    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-5)
     torch.testing.assert_close(
         torch.autograd.grad(actual.sum(), raw, retain_graph=True)[0],
-        torch.autograd.grad(expected.sum(), raw)[0],
+        torch.autograd.grad(expected.sum(), raw, retain_graph=True)[0],
+        atol=1e-5,
+        rtol=1e-5,
     )
+    # First step (t == dt) must be finite forward and backward.
     first = objective(prediction, state, targets, torch.full((2,), 0.9), reconstruction)
     assert torch.isfinite(first).all()
+    first_grad = torch.autograd.grad(first.sum(), raw)[0]
+    assert torch.isfinite(first_grad).all()
+    # Gibbs' inequality: KL term must stay >= 0 even when model puts ~100% mass on [MASK].
+    adversarial = torch.full((1, 4, 5), -12.0)
+    adversarial[..., 4] = 0.0
+    adversarial = adversarial.log_softmax(-1)
+    zero_recon = torch.zeros_like(adversarial)
+    kl_only = objective(
+        adversarial,
+        torch.full((1, 4), 4),
+        torch.zeros((1, 4), dtype=torch.long),
+        torch.tensor([0.1]),
+        zero_recon,
+    )
+    assert (kl_only >= -1e-5).all()
 
 
 @pytest.mark.parametrize("method", ["autoregressive", "d3pm_absorb"])

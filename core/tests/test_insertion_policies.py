@@ -105,6 +105,49 @@ def test_frozen_token_survives_later_insertions_and_terminal_decode(monkeypatch)
     assert output.tolist() == [[0, 2, 3]]
 
 
+def test_freeze_commitment_still_updates_uncommitted_continuous_states(monkeypatch):
+    from core.modifiers.variable_length.model import SequencePrediction
+
+    algo = assembly(continuous=True)
+    seen_states = []
+
+    def prediction(states, points, time, valid, **kwargs):
+        seen_states.append(states[0].clone())
+        # Uniform probabilities => high entropy, so EntropyPositions(0.01) commits nothing.
+        probs = torch.full((*valid.shape, 5), 0.2)
+        return SequencePrediction(
+            probs.log(),
+            torch.zeros(len(valid), valid.shape[1] + 1),
+            None,
+            None,
+        )
+
+    draws = 0
+
+    def births(rate):
+        nonlocal draws
+        draws += 1
+        result = torch.zeros_like(rate)
+        if draws == 1:
+            result[:, -1] = 1
+        return result
+
+    monkeypatch.setattr(algo, "predict", prediction)
+    monkeypatch.setattr(torch, "poisson", births)
+    torch.manual_seed(0)
+    sampler = InsertionSampler(
+        steps=3,
+        tokens=TokenSelection("greedy"),
+        positions=EntropyPositions(0.01),
+        commitment="freeze",
+        final_denoise="greedy",
+    )
+    algo.generate(sampler, torch.tensor([[0]]), torch.tensor([[True]]))
+    # Position 1 is born at step 0, stays uncommitted at step 1, and must move by step 2.
+    assert seen_states[1].shape[1] == 2 and seen_states[2].shape[1] == 2
+    assert not torch.equal(seen_states[1][:, 1], seen_states[2][:, 1])
+
+
 def test_greedy_token_policy_changes_native_trajectory(monkeypatch):
     # Record the clean estimate consumed by the native Gaussian update.
     algo = assembly(continuous=True)

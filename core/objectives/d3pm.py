@@ -15,11 +15,15 @@ class D3PMAbsorbingObjective:
         clean_log_probability = prediction.gather(-1, targets[..., None]).squeeze(-1)
         mask_probability = prediction[..., self.mask_index].exp()
         log_normalizer = torch.log1p(keep[:, None] * mask_probability / time)
-        # Reference alpha_s is (time-dt), so its ratio cancels analytically.
-        # This avoids 0/0 at the first step without changing interior values.
+        # Exact absorbing D3PM KL: alpha_s = keep + dt, (1 - alpha_s) = time - dt.
+        # At the first step (time <= dt), 1 - weight == 0 and the second term vanishes.
         weight = dt / time
+        prev_time = (time - dt).clamp_min(1e-30)
+        prev_ratio = torch.where(
+            time > dt, (keep[:, None] + dt) / prev_time, torch.zeros_like(time)
+        )
         bound = weight * (log_normalizer - clean_log_probability) + (1 - weight) * (
-            log_normalizer - torch.log1p(mask_probability)
+            log_normalizer - torch.log1p(prev_ratio * mask_probability)
         )
         reconstruction_ce = -reconstruction.gather(-1, targets[..., None]).squeeze(-1)
         return reconstruction_ce + self.steps * bound * state.eq(self.mask_index)

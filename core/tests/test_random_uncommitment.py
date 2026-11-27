@@ -47,14 +47,50 @@ def test_refinement_defers_completion_and_counts_real_forwards():
     prompt=torch.tensor([[True,False,False,False],[True,True,True,True]])
     sampler=ParallelEntropyBoundedSampler(steps=5,entropy_bound=100,
         churn=RandomUncommitment(rate=1,stop_fraction=.8))
+    torch.manual_seed(0)
     with patch.object(algo.model,'forward',wraps=algo.model.forward) as calls:
         out,info=algo.generate(sampler,tokens,prompt)
-    assert info['nfe']==calls.call_count==5
+    assert 2 <= info['nfe'] == calls.call_count <= 5
     assert torch.equal(out[prompt],tokens[prompt])
-    assert info['nfe_per_sample']==[5,0]
+    assert info['nfe_per_sample']==[info['nfe'],0]
+    assert info['completed_per_sample']==[True,True]
     assert sum(row[0] for row in info['uncommitted_per_step'])>0
     assert all(row[1]==0 for row in info['uncommitted_per_step'])
     assert info['uncommitted_per_step'][-1]==[0,0]
+
+
+def test_churn_with_require_completion_and_single_step_completes_cleanly():
+    from core.samplers.composed import ComposedSampler
+    from core.samplers.policies import EntropyPositions, ReverseTransition, TokenSelection
+
+    algo = instantiate(config().algorithm).eval()
+    tokens = torch.tensor([[1, 2, 3, 4]])
+    prompt = torch.tensor([[True, False, False, False]])
+    # Low churn rate: row commits on step 0 and churn reopens 0 tokens on later steps.
+    sampler = ComposedSampler(
+        steps=5,
+        transition=ReverseTransition(),
+        tokens=TokenSelection("greedy"),
+        positions=EntropyPositions(100.0),
+        commitment="freeze",
+        require_completion=True,
+        churn=RandomUncommitment(rate=1e-9, stop_fraction=0.8),
+    )
+    torch.manual_seed(0)
+    with patch.object(algo.model, "forward", wraps=algo.model.forward) as calls:
+        out, info = algo.generate(sampler, tokens, prompt)
+    assert info["completed_per_sample"] == [True]
+    assert info["nfe"] == calls.call_count == 1
+    assert info["nfe_per_sample"] == [1]
+    assert torch.equal(out[prompt], tokens[prompt])
+    # Single-step churn has zero reopen probability and completes cleanly.
+    assert RandomUncommitment(rate=0.5).probability(0, 1) == 0.0
+    one_step = ParallelEntropyBoundedSampler(
+        steps=1, entropy_bound=100, churn=RandomUncommitment(rate=0.5)
+    )
+    _, one_info = algo.generate(one_step, tokens, prompt)
+    assert one_info["completed_per_sample"] == [True]
+    assert one_info["nfe"] == 1
 
 
 @pytest.mark.parametrize('rate',[-.1,1.1,float('nan')])
@@ -101,7 +137,8 @@ def test_process_geometry_and_churn(family, hybrid):
     with patch.object(algo.model,'forward',wraps=algo.model.forward) as calls:
         out,info=algo.generate(sampler,tokens,prompt)
     assert torch.equal(out[prompt],tokens[prompt])
-    assert info['nfe']==calls.call_count==5
+    assert 1 <= info['nfe'] == calls.call_count <= 5
+    assert info['completed_per_sample'] == [True, True]
     assert ((out>=0)&(out<12)).all()
 
 

@@ -46,16 +46,67 @@ def test_bootstrap_reports_actual_network_calls():
     assert info['nfe_per_sample'] == [8]
 
 @pytest.mark.parametrize("kind", ["euler", "heun"])
-def test_bootstrap_updates_cached_solver_grid(kind):
+def test_bootstrap_updates_cached_solver_grid_without_mutating_inner(kind):
     from core.samplers.euler import EulerSampler
     inner = (EulerSampler if kind == "euler" else HeunSampler)(steps=32)
+    seen_steps = []
     class GridProbe(type(inner)):
         def sample(self, algo, tokens, mask):
+            seen_steps.append(self.time_grid.steps)
             calls = (len(self.time_grid(tokens.device)) - 1) * (2 if kind == "heun" else 1) + 1
+            for i in range(calls):
+                algo.sampling_prediction(i)
             return tokens, {"nfe": calls, "nfe_per_sample": [calls]}
     inner.__class__ = GridProbe
     wrapper = BootstrapSelfConditioningSampler(inner)
     wrapper.steps = wrapper.steps_for_nfe(10)
     _, info = wrapper.sample(FakeAlgorithm(), torch.zeros(1, 2), torch.zeros(1, 2))
     assert info["nfe"] == 10
-    assert inner.time_grid.steps == wrapper.steps
+    assert seen_steps == [wrapper.steps]
+    # Wrapped sampler must not be mutated across calls.
+    assert inner.steps == 32
+    assert inner.time_grid.steps == 32
+
+
+def test_bootstrap_works_on_discrete_mdlm_with_posterior_mean_sc():
+    from unittest.mock import patch
+    from hydra.utils import instantiate
+    from core.samplers.ancestral import AncestralSampler
+    from core.sweeps.configuration import compose
+    from core.tests.networks import TINY16
+
+    cfg = compose(
+        "sudoku_hard",
+        [*TINY16, "self_conditioning.enabled=true", "self_conditioning.source=posterior_mean", "training.ema=0"],
+    )
+    algo = instantiate(cfg.algorithm).eval()
+    tokens = torch.randint(0, 12, (2, 10))
+    prompt = torch.zeros_like(tokens, dtype=torch.bool)
+    prompt[:, :2] = True
+    inner = AncestralSampler(steps=3)
+    sampler = BootstrapSelfConditioningSampler(inner, steps=3)
+    with patch.object(algo.model, "forward", wraps=algo.model.forward) as calls:
+        out, info = algo.generate(sampler, tokens, prompt)
+    assert out.shape == tokens.shape
+    assert torch.equal(out[prompt], tokens[prompt])
+    assert info["nfe"] == calls.call_count == 8
+    assert info["nfe_per_sample"] == [8, 8]
+
+
+def test_prediction_session_posterior_mean_works_on_gaussian_view_algo():
+    from hydra.utils import instantiate
+    from core.sweeps.configuration import compose
+    from core.tests.networks import TINY16
+
+    cfg = compose(
+        "gaussian_diffusion_sudoku",
+        [*TINY16, "self_conditioning.enabled=true", "self_conditioning.source=posterior_mean", "training.ema=0"],
+    )
+    algo = instantiate(cfg.algorithm).eval()
+    session = prediction_session(algo)
+    tokens = torch.randint(0, 12, (2, 8))
+    time = torch.full((2,), 0.5)
+    path = algo.schedule(time)
+    state = algo.representation.encode(tokens)
+    mean = session.posterior_mean(state, time, path)
+    assert mean.shape == state.shape and torch.isfinite(mean).all()

@@ -13,14 +13,24 @@ class PredictionSession:
     def __getattr__(self, name):
         return getattr(self.algorithm, name)
 
-    def sampling_prediction(self, *args):
-        return self.algorithm.sampling_prediction(*args, trajectory=self.state)
+    def sampling_prediction(self, *args, **kwargs):
+        return self.algorithm.sampling_prediction(*args, trajectory=self.state, **kwargs)
 
-    def greedy_prediction(self, *args):
-        return self.algorithm.greedy_prediction(*args, trajectory=self.state)
+    def greedy_prediction(self, *args, **kwargs):
+        return self.algorithm.greedy_prediction(*args, trajectory=self.state, **kwargs)
 
-    def posterior_mean(self, *args):
-        probabilities = self.sampling_prediction(*args).float().exp()
+    def posterior_mean(self, state, time, path):
+        from core.modifiers.hybrid.views import ViewPoint
+        from core.samplers.view_calls import is_view_algorithm
+
+        if is_view_algorithm(self.algorithm):
+            probabilities = (
+                self.sampling_prediction((state,), (ViewPoint(time, path),), time)
+                .float()
+                .exp()
+            )
+        else:
+            probabilities = self.sampling_prediction(state, time, path).float().exp()
         return self.algorithm.representation.posterior_mean(probabilities)
 
     @contextmanager

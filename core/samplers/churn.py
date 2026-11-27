@@ -20,7 +20,9 @@ class RandomUncommitment:
         self.rate, self.stop_fraction = float(rate), float(stop_fraction)
 
     def probability(self, index, steps):
-        return self.rate * max(0.0, 1 - index / max(1, steps - 1) / self.stop_fraction)
+        if steps <= 1:
+            return 0.0
+        return self.rate * max(0.0, 1 - index / (steps - 1) / self.stop_fraction)
 
     def validate(self, views, commitment):
         if commitment != "freeze":
