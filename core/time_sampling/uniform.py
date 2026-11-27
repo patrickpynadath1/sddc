@@ -1,7 +1,8 @@
 import torch
+from .base import TimeSampler
 
 
-class UniformTimeSampler:
+class UniformTimeSampler(TimeSampler):
     def __init__(self, epsilon=1e-3, antithetic=True):
         if not 0 < epsilon < 1:
             raise ValueError("training time epsilon must be in (0, 1)")

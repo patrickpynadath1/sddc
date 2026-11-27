@@ -1,7 +1,8 @@
 import torch
+from .base import Objective
 
 
-class WeightedCrossEntropy:
+class WeightedCrossEntropy(Objective):
     """MDLM's ELBO-weighted cross entropy.
 
     Standalone callers pass (keep, derivative); the view-based path passes an

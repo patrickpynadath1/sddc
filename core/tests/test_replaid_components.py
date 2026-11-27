@@ -97,15 +97,23 @@ def test_forced_target_proposal_marginals_and_support():
 
 
 def test_variance_adaptation_weights_follow_observed_term():
+    from core.objectives.weighting import ObjectiveResult
+
     schedule = PlaidGammaSchedule(-13.3, 5.0, 8, adaptation_term="diffusion")
     baseline = PlaidGammaSchedule(-13.3, 5.0, 8)
     baseline.load_state_dict(schedule.state_dict())
     time = torch.tensor([0.0, 0.4, 0.9], dtype=torch.float64)
-    path = schedule.training_coefficients(time)
+    path, adaptation = schedule.evaluate(time, adapt=True)
+    assert not hasattr(schedule, "_adaptation")
     reference = baseline(time)
     term = torch.tensor([[1.0, 3.0], [2.0, 2.0], [0.5, 1.5]], dtype=torch.float64)
     mask = torch.tensor([[1, 1], [1, 0], [1, 1]])
-    schedule.observe_terms({"diffusion": term}, draw=TimeAllocation(time, 1), loss_mask=mask)
+    schedule.apply_adaptation(
+        adaptation,
+        ObjectiveResult(term, terms={"diffusion": term}),
+        draw=TimeAllocation(time, 1),
+        loss_mask=mask,
+    )
     path.sigma.sum().backward()
     reference.sigma.sum().backward()
     # Shape gradients scale by 2 * masked row mean: rows (0 recon, 4, 2).
@@ -120,10 +128,50 @@ def test_variance_adaptation_weights_follow_observed_term():
             reweighted = dict(expected.named_parameters())[name].grad
             torch.testing.assert_close(parameter.grad, reweighted)
         else:  # endpoints keep their ordinary gradient
-            torch.testing.assert_close(parameter.grad, dict(baseline.named_parameters())[name].grad)
+            torch.testing.assert_close(
+                parameter.grad, dict(baseline.named_parameters())[name].grad
+            )
     with pytest.raises(ValueError, match="objective term"):
-        schedule.training_coefficients(time)
-        schedule.observe_terms({}, draw=None)
+        _, bad_adaptation = schedule.evaluate(time, adapt=True)
+        schedule.apply_adaptation(bad_adaptation, ObjectiveResult(term, terms={}))
+
+    # Validation mode (adapt=False) never registers an adaptation hook or mutates schedule state.
+    val_path, val_adaptation = schedule.evaluate(time, adapt=False)
+    assert val_adaptation is None and val_path.sigma.shape == time.shape
+
+
+def test_build_time_objective_and_predictor_contracts():
+    from core.contracts import IncompatibleRecipeError
+    from core.modifiers.hybrid.training import HybridDiffusion
+    from core.objectives.gaussian_elbo import GaussianELBO
+    from core.parameterizations.gaussian_prior import GaussianPriorPosterior
+    from core.processes.gaussian import GaussianProcess
+    from core.noise_schedules.linear_interpolation import LinearInterpolationSchedule
+    from core.representations.one_hot import OneHotRepresentation
+    from core.samplers.hybrid_updates import GaussianPosteriorUpdate
+    from core.tests import networks
+    from core.time_sampling.uniform import UniformTimeSampler
+
+    view = DiffusionView(
+        GaussianProcess(),
+        LinearInterpolationSchedule(),
+        OneHotRepresentation(6),
+        GaussianPosteriorUpdate(),
+    )
+    model = networks.continuous(6, 6, 16, 8, 1, 2)
+    with pytest.raises(IncompatibleRecipeError, match="AdaptiveTimeAllocation"):
+        HybridDiffusion(
+            model,
+            GaussianPriorPosterior(output_prior=False),
+            UniformTimeSampler(),
+            GaussianELBO(),
+            views=[view],
+        )
+    # PiecewiseImportanceTimeSampler now works standalone via sample().
+    imp = PiecewiseImportanceTimeSampler(bins=4)
+    draw = imp.draw_times(6, torch.device("cpu"))
+    assert draw.time.shape == (6,) and draw.density.shape == (6,)
+    assert torch.isfinite(draw.density).all()
 
 
 def test_revealed_context_reads_only_revealed_clean_tokens():

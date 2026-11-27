@@ -14,6 +14,7 @@ from core.modifiers.hybrid.views import ViewPoint
 from core.processes.gaussian import GaussianProcess
 from core.representations.noisy_inputs import TokenRepresentation
 from core.representations.one_hot import OneHotRepresentation
+from core.time_sampling.base import ensure_time_draw
 
 
 class SoftTokenRepresentation(TokenRepresentation):
@@ -107,9 +108,15 @@ class Duo(UniformDiffusion):
         # Time conditioning and the objective use the calibrated keep rate.
         calibrated = (ViewPoint(local.time, (noise.keep, noise.derivative)),)
         prediction = self.training_prediction((relaxed,), calibrated, time)
-        per_token = self._objective(
-            self.objective, prediction, tokens, time, calibrated, (relaxed.argmax(-1),)
+        step_context = self._step_context(
+            ensure_time_draw(time),
+            (relaxed.argmax(-1),),
+            calibrated,
+            loss_mask,
+            corruption_mask,
+            None,
         )
+        per_token = self._objective(self.objective, prediction, tokens, step_context)
         # Only the schedule observes relaxed losses; the time sampler does not.
         observe_training_loss(
             self.schedule,

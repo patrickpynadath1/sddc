@@ -1,31 +1,27 @@
 """Reconstruction/diffusion batch allocation and stratified continuous times.
 
-A draw (``TimeAllocation``) assigns the first ``reconstruction_count`` rows to the
-t = 0 reconstruction estimator and the rest to stratified diffusion times;
-objectives read the rows from ``ObjectiveContext.time_draw`` (GaussianELBO). The
-allocation follows the two estimators' standard deviations, observed from the
-objective's ``reconstruction`` and ``diffusion`` terms (``observe_terms``).
+A draw (``TimeDraw``) assigns the first ``reconstruction_count`` rows to the
+t = 0 reconstruction estimator (``draw.roles["reconstruction"]``) and the rest
+to stratified diffusion times; objectives read the rows from ``context.time_draw``
+(GaussianELBO). The allocation follows the two estimators' standard deviations,
+observed from the objective's ``reconstruction`` and ``diffusion`` terms.
 """
 
-from dataclasses import dataclass
 import torch
 from torch import nn
+
+from core.contracts import IncompatibleRecipeValueError
 from core.objectives.reductions import masked_example_mean
+from .base import TimeDraw, TimeSampler
 
 
-@dataclass(frozen=True)
-class TimeAllocation:
-    time: torch.Tensor
-    reconstruction_count: int
-
-    @property
-    def reconstruction(self):
-        """Rows assigned to the reconstruction estimator."""
-        rows = torch.arange(len(self.time), device=self.time.device)
-        return rows < self.reconstruction_count
+def TimeAllocation(time: torch.Tensor, reconstruction_count: int) -> TimeDraw:
+    """Build a TimeDraw carrying the reconstruction row role mask."""
+    rows = torch.arange(len(time), device=time.device) < int(reconstruction_count)
+    return TimeDraw(time=time, roles={"reconstruction": rows})
 
 
-class AdaptiveTimeAllocation(nn.Module):
+class AdaptiveTimeAllocation(TimeSampler, nn.Module):
     # Both estimators need a row; the algorithm replicates singleton batches.
     min_batch = 2
 
@@ -85,7 +81,25 @@ class AdaptiveTimeAllocation(nn.Module):
                 (second - mean.square()).clamp_min(1e-12).sqrt()
             )
 
-    def observe_terms(self, terms, *, draw, loss_mask=None, **_):
+    def observe_step(
+        self,
+        feedback_time,
+        result,
+        draw: TimeDraw,
+        loss_mask,
+        detached_rows,
+        step: int,
+    ):
+        del feedback_time, detached_rows, step
+        terms = result.terms
+        if terms is None or "reconstruction" not in terms or "diffusion" not in terms:
+            raise IncompatibleRecipeValueError(
+                "AdaptiveTimeAllocation requires an objective reporting "
+                "'reconstruction' and 'diffusion' terms"
+            )
         self.observe(
-            terms["reconstruction"], terms["diffusion"], draw.reconstruction_count, loss_mask
+            terms["reconstruction"],
+            terms["diffusion"],
+            draw.reconstruction_count,
+            loss_mask,
         )

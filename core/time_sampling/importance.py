@@ -1,23 +1,28 @@
 """Learned piecewise-constant importance density over a view-local time.
 
-The sampler is a coordinator clock for ``adaptive_time_views``: training draws
-stratified uniform times ``t`` (``uniform``), the quantile map ``Q`` (``__call__``)
-sends them to local times ``u = Q(t)`` distributed with density ``q(u)``, and
-generation uses the same map on its uniform grid. ``proposal_density(u)`` is
-``q(u)`` with gradients to the bin logits; objectives divide their Monte Carlo
-integrand by its detached value. ``adaptation_loss`` is the score-function
-surrogate whose gradient (and only its gradient) minimizes the estimator's second
-moment, so the density logits train for variance, never for the loss value.
+The sampler is a coordinator clock for ``adaptive_time_views`` (or standalone):
+training draws stratified uniform times ``t`` (``uniform``), the quantile map ``Q``
+(``__call__`` / ``map_time``) sends them to local times ``u = Q(t)`` distributed
+with density ``q(u)``, and generation uses the same map on its uniform grid.
+``proposal_density(u)`` is ``q(u)`` with gradients to the bin logits; objectives
+divide their Monte Carlo integrand by its detached value. ``adaptation_loss`` is
+the score-function surrogate whose gradient (and only its gradient) minimizes the
+estimator's second moment, so the density logits train for variance, never for
+the loss value.
 """
 
 import torch
 from torch import nn
 
+from core.contracts import IncompatibleRecipeValueError
+from .base import TimeDraw, TimeSampler
 
-class StratifiedUniformTimeSampler:
+
+class StratifiedUniformTimeSampler(TimeSampler):
     """One float64 draw per stratum, ``(i + U_i) / n``, in random row order."""
 
     def sample(self, count, device, **context):
+        del context
         if count < 1:
             raise ValueError("stratified time sampling requires a nonempty batch")
         time = (
@@ -27,8 +32,10 @@ class StratifiedUniformTimeSampler:
         return time[torch.randperm(count, device=device)]
 
 
-class PiecewiseImportanceTimeSampler(nn.Module):
+class PiecewiseImportanceTimeSampler(TimeSampler, nn.Module):
     """Learned mixture of a piecewise-constant density and a uniform floor."""
+
+    supports_view_mapping = True
 
     def __init__(self, bins=64, uniform_mix=0.01):
         super().__init__()
@@ -48,7 +55,9 @@ class PiecewiseImportanceTimeSampler(nn.Module):
             raise ValueError("clock time must lie in [0,1]")
         p = self.probabilities()
         cdf = p.cumsum(0)
-        index = torch.searchsorted(cdf.detach(), time.to(p).contiguous()).clamp_max(p.numel() - 1)
+        index = torch.searchsorted(cdf.detach(), time.to(p).contiguous()).clamp_max(
+            p.numel() - 1
+        )
         left = torch.cat((p.new_zeros(1), cdf[:-1]))[index]
         value = ((index + (time.to(p) - left) / p[index]) / p.numel()).clamp(0, 1)
         value = torch.where(time == 0, 0.0, torch.where(time == 1, 1.0, value))
@@ -58,6 +67,15 @@ class PiecewiseImportanceTimeSampler(nn.Module):
         # The map only places times; its logits learn from adaptation_loss.
         with torch.no_grad():
             return self.inverse_cdf(time)[0]
+
+    def map_time(self, time):
+        mapped = self(time)
+        return torch.where((time == 0) | (time == 1), time, mapped)
+
+    def sample(self, count, device, **context):
+        del context
+        value = self.map_time(self.uniform.sample(count, device))
+        return TimeDraw(time=value, density=self.proposal_density(value))
 
     def proposal_density(self, value):
         p = self.probabilities()
@@ -76,5 +94,15 @@ class PiecewiseImportanceTimeSampler(nn.Module):
         score = -estimate.detach().square() * density.log()
         return score - score.detach()
 
-    def adaptation_loss(self, estimate, density):
+    def adaptation_loss(self, result, density):
+        # Support both ObjectiveResult (contract path) and raw Tensor (direct unit calls).
+        if torch.is_tensor(result):
+            estimate = result
+        else:
+            estimate = None if result is None else result.estimate
+        if estimate is None:
+            raise IncompatibleRecipeValueError(
+                f"{type(self).__name__} needs an objective that reports "
+                "per-example estimates (ObjectiveResult.estimate)"
+            )
         return self.variance_surrogate(estimate, density)

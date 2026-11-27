@@ -10,6 +10,17 @@ from .time_maps import IdentityTimeMap
 class ViewPoint:
     time: torch.Tensor
     coefficients: object
+    adaptation: object = None
+
+    def select_batch(self, selected):
+        from core.modifiers.self_conditioning.prediction import select_batch
+
+        # Bootstrap passes never carry per-step schedule gradient hooks.
+        return ViewPoint(
+            self.time[selected],
+            select_batch(self.coefficients, selected),
+            adaptation=None,
+        )
 
 
 class DiffusionView(nn.Module):
@@ -31,10 +42,19 @@ class DiffusionView(nn.Module):
             requirements.validate(representation.spec, type(schedule).__name__)
 
 
-def point(view, time, *, training=False, corruption_mask=None, sequence_layout=None):
+def point(
+    view,
+    time,
+    *,
+    training=False,
+    adapt=False,
+    corruption_mask=None,
+    sequence_layout=None,
+):
     local = view.time_map(time)
     if training:
         local = getattr(view.schedule, "training_time", lambda t: t)(local)
+    adaptation = None
     if hasattr(view.schedule, "for_layout"):
         from core.sequences import resolve_sequence_layout
 
@@ -44,12 +64,11 @@ def point(view, time, *, training=False, corruption_mask=None, sequence_layout=N
         coefficients = view.schedule.for_layout(
             local, corruption_mask, view.representation.spec.dimension, layout
         )
-    elif training and hasattr(view.schedule, "training_coefficients"):
-        # e.g. a learned schedule registering its variance-adaptation hook.
-        coefficients = view.schedule.training_coefficients(local)
+    elif adapt and hasattr(view.schedule, "evaluate"):
+        coefficients, adaptation = view.schedule.evaluate(local, adapt=True)
     else:
         coefficients = view.schedule(local)
-    return ViewPoint(local, coefficients)
+    return ViewPoint(local, coefficients, adaptation=adaptation)
 
 
 def clamp(view, state, tokens, mask):

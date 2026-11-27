@@ -58,6 +58,7 @@ class SphericalFlowMatching(OneViewAlgorithm, HybridDiffusion):
         # Expected embedding in state space, deliberately not sphere-normalized.
         return self.representation.posterior_mean(probabilities)
 
-    def _objective(self, objective, prediction, tokens, time, points, states, **entries):
+    def _objective(self, objective, prediction, tokens, step_context):
+        del step_context
         # Plain per-token CE: the spherical path has no Gaussian alpha/sigma.
         return objective(prediction, tokens)

@@ -6,7 +6,7 @@ codebook vector.
 """
 
 from core.modifiers.hybrid.one_view import OneViewAlgorithm
-from core.modifiers.hybrid.training import HybridDiffusion
+from core.modifiers.hybrid.training import HybridDiffusion, detach_rows
 from core.modifiers.hybrid.views import DiffusionView
 from core.samplers.hybrid_updates import BlurringPosteriorUpdate
 
@@ -56,11 +56,16 @@ class BlurringDiffusion(OneViewAlgorithm, HybridDiffusion):
         # Self-conditioning feeds back the expected codebook vector (state space).
         return self.representation.posterior_mean(probabilities)
 
-    def _corrupt(self, tokens, points, corruption_mask):
+    def _corrupt(
+        self, tokens, points, corruption_mask, detached_rows=None, *, training=False
+    ):
+        del corruption_mask, training
         # The schedule's layout path already restricts corruption to active spans.
         clean = self.representation.encode(tokens)
         if self.detach_forward_embedding:
             clean = clean.detach()  # Only the forward process input.
+        elif detached_rows is not None:
+            clean = detach_rows(clean, detached_rows)
         return (self.process.corrupt(clean, points[0].coefficients),)
 
     def loss(

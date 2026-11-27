@@ -78,6 +78,18 @@ class PredictionCoordinator:
             else torch.rand(batch, device=device) < probability
         )
 
+    def plan_training(self, batch, device, training, tokens, corruption_mask):
+        """Decide denoiser-only detached rows and clean-prompt bootstrap feedback."""
+        detached_rows = (
+            self.select(batch, device, training)
+            if self.selected_gradients == "denoiser_only"
+            else None
+        )
+        fixed_clean = (
+            (tokens, corruption_mask) if self.fixed_feedback == "clean" else None
+        )
+        return detached_rows, fixed_clean
+
     def validate(self, model, predictor, training_pathway="training_posterior"):
         from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
 

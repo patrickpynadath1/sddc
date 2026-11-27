@@ -70,9 +70,11 @@ class D3PMAbsorb(OneViewAlgorithm, HybridDiffusion):
             network, predictor, time_sampler, objective, length=length, prediction=prediction
         )
 
-    def _prediction(self, pathway, states, points, global_time, trajectory=None):
+    def _prediction(
+        self, pathway, states, points, global_time, trajectory=None, **options
+    ):
         result = super()._prediction(
-            pathway, states, points, global_time, trajectory=trajectory
+            pathway, states, points, global_time, trajectory=trajectory, **options
         )
         if pathway == self._pathway("training"):
             return result
@@ -84,12 +86,13 @@ class D3PMAbsorb(OneViewAlgorithm, HybridDiffusion):
         )
         return torch.where(committed[..., None], fixed, result)
 
-    def _objective(self, objective, prediction, tokens, time, points, states, **entries):
+    def _objective(self, objective, prediction, tokens, step_context):
         # The bound's reconstruction term: a second pass on the clean tokens
         # at the schedule's clean endpoint.
-        clean_time = torch.zeros_like(time)
+        clean_time = torch.zeros_like(step_context.time)
         reconstruction = self.training_prediction(
             (tokens,), self.points(clean_time, training=True), clean_time
         )
-        keep = points[0].coefficients[0]
-        return objective(prediction, states[0], tokens, keep, reconstruction)
+        snapshot = step_context.views[0]
+        keep = snapshot.coefficients[0]
+        return objective(prediction, snapshot.state, tokens, keep, reconstruction)

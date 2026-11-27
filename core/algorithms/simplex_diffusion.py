@@ -32,12 +32,13 @@ class SimplexDiffusion(OneViewAlgorithm, HybridDiffusion):
             raise ValueError("condition_dropout must be in [0,1]")
         if model.vocab_size != process.vocab_size:
             raise ValueError("simplex process and model vocabulary must match")
-        representation = SimplexStateRepresentation(process.vocab_size, process.state_dtype)
+        representation = SimplexStateRepresentation(
+            process.vocab_size, process.state_dtype
+        )
         view = DiffusionView(process, schedule, representation, SimplexPosteriorUpdate())
         model.time.coordinate = "time"  # The raw sampler time conditions the network.
-        network = model
         super().__init__(
-            network,
+            model,
             predictor,
             time_sampler,
             objective,
@@ -46,7 +47,6 @@ class SimplexDiffusion(OneViewAlgorithm, HybridDiffusion):
             views=[view],
         )
         self.condition_dropout = condition_dropout
-        self._drop_condition = False
 
     def prediction_logits(self, logits):
         return logits.float()
@@ -62,25 +62,17 @@ class SimplexDiffusion(OneViewAlgorithm, HybridDiffusion):
         # The parameterization and self-conditioning see the simplex state.
         return states[0]
 
-    def _corrupt(self, tokens, points, corruption_mask):
+    def _corrupt(
+        self, tokens, points, corruption_mask, detached_rows=None, *, training=False
+    ):
+        del detached_rows
         state = self.process.corrupt(tokens, points[0].coefficients, corruption_mask)
-        if self._drop_condition:
-            state = self.process.drop_condition(state, corruption_mask, self.condition_dropout)
+        if training and self.condition_dropout > 0:
+            state = self.process.drop_condition(
+                state, corruption_mask, self.condition_dropout
+            )
         return (state,)
 
-    def _objective(self, objective, prediction, tokens, time, points, states, **entries):
+    def _objective(self, objective, prediction, tokens, step_context):
+        del step_context
         return objective(prediction, tokens)
-
-    def _observe(self, sampler, feedback_time, time, points, prediction, tokens, per_token, loss_mask, step, **observation):
-        # Only the time sampler adapts; the simplex schedule takes no feedback.
-        observe = getattr(sampler, "observe", None)
-        if observe is not None:
-            observe(feedback_time, per_token, loss_mask, step)
-
-    def loss(self, tokens, loss_mask, corruption_mask=None, *, training=False, **options):
-        """Condition dropout corrupts prompts only for training losses."""
-        self._drop_condition = training
-        try:
-            return super().loss(tokens, loss_mask, corruption_mask, training=training, **options)
-        finally:
-            self._drop_condition = False

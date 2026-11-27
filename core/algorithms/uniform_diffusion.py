@@ -70,6 +70,9 @@ class UniformDiffusion(OneViewAlgorithm, HybridDiffusion):
         )
         self.time_conditioning = time_conditioning
 
-    def _objective(self, objective, prediction, tokens, time, points, states, **entries):
-        keep, derivative = points[0].coefficients  # per-call CE: block-size mixtures
-        return keep_rate_objective(objective, prediction, states[0], tokens, time, keep, derivative)
+    def _objective(self, objective, prediction, tokens, step_context):
+        snapshot = step_context.views[0]
+        keep, derivative = snapshot.coefficients  # per-call CE: block-size mixtures
+        return keep_rate_objective(
+            objective, prediction, snapshot.state, tokens, step_context.time, keep, derivative
+        )

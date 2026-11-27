@@ -16,11 +16,13 @@ be loaded as this sampler without explicitly resetting the sampler state.
 import math
 import torch
 from torch import nn
+from .base import TimeSampler
 from .uniform import UniformTimeSampler
 from .simplex_grid import SimplexInferenceGrid
 
 
-class CDCDTimeSampler(nn.Module):
+class CDCDTimeSampler(TimeSampler, nn.Module):
+    supports_view_mapping = True
     def __init__(self, adaptive=False, bins=100, min_bin_size=1e-4,
                  learning_rate=1e-3, momentum=0.99, warmup=1000,
                  refit_every=1, epsilon=1e-5, antithetic=True):
@@ -93,6 +95,10 @@ class CDCDTimeSampler(nn.Module):
         # Epsilon bounds physical time, not CDF probability: clipping u would
         # once again remove low-mass regions from the sampling support.
         return self.inverse_cdf(self._unit_time(uniform_times))
+
+    def map_time(self, time):
+        mapped = self(time)
+        return torch.where((time == 0) | (time == 1), time, mapped)
 
     def sample(self, count, device, **context):
         return self(self.uniform.sample(count, device, **context))

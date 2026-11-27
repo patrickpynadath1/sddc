@@ -2,6 +2,7 @@
 
 import torch
 from torch import nn
+from .base import TimeSampler
 from .simplex_grid import SimplexInferenceGrid
 from .uniform import UniformTimeSampler
 
@@ -13,7 +14,8 @@ def interpolate(x, xp, fp):
     return fp[index - 1] + weight * (fp[index] - fp[index - 1])
 
 
-class LossDerivativeTimeSampler(nn.Module):
+class LossDerivativeTimeSampler(TimeSampler, nn.Module):
+    supports_view_mapping = True
     def __init__(
         self,
         adaptive=False,
@@ -57,6 +59,10 @@ class LossDerivativeTimeSampler(nn.Module):
             "profile": torch.zeros(grid_size),
         }.items():
             self.register_buffer(name, value, persistent=adaptive)
+
+    def map_time(self, time):
+        mapped = self(time)
+        return torch.where((time == 0) | (time == 1), time, mapped)
 
     def sample(self, count, device, **context):
         uniform = self.uniform.sample(count, device, **context)

@@ -1,16 +1,18 @@
-"""Parallel-view hybrid diffusion with one shared clean-token posterior."""
+"""Parallel-view diffusion with one shared clean-token posterior."""
 
 from dataclasses import fields, is_dataclass, replace
 
 import torch
 from torch.nn import functional as F
-from .views import ViewPoint, point, clamp
 
+from core.algorithms.adaptive import observe_training_loss, validate_adaptive_feedback
 from core.algorithms.posterior import PosteriorDiffusion
-from core.algorithms.adaptive import validate_adaptive_feedback, observe_training_loss
+from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
 from core.modifiers.self_conditioning.gradient_routing import detach_selected
 from core.modifiers.self_conditioning.prediction import select_batch
-from core.objectives.weighting import ObjectiveContext, ObjectiveResult
+from core.objectives.base import ObjectiveResult, StepContext, ViewSnapshot
+from core.time_sampling.base import TimeSampler, ensure_time_draw
+from .views import ViewPoint, clamp, point
 
 
 def detach_rows(value, rows):
@@ -24,39 +26,34 @@ def detach_rows(value, rows):
     if is_dataclass(value):
         return replace(
             value,
-            **{f.name: detach_rows(getattr(value, f.name), rows) for f in fields(value)},
+            **{
+                f.name: detach_rows(getattr(value, f.name), rows)
+                for f in fields(value)
+            },
         )
     return value
 
 
+def _pure_noise_points(points):
+    if len(points) != 1 or not isinstance(points[0].coefficients, tuple):
+        raise IncompatibleRecipeValueError("pure-noise training needs one keep-rate view")
+    keep, derivative = points[0].coefficients
+    return (ViewPoint(points[0].time, (torch.zeros_like(keep), derivative)),)
+
+
 class HybridDiffusion(PosteriorDiffusion):
-    """Views, a shared network and one clean-token prediction.
+    """Views, a shared network, and four explicit component contracts.
 
-    Family recipes subclass this (see core/algorithms/mdlm.py). Class
-    attributes and the ``_corrupt``/``_objective``/``_observe`` hooks are the
-    extension points, so a family changes only its own module:
-
-    - ``prediction_pathway``/``prediction_kind``: the parameterization endpoint
-      prefix and the process kind it serves (posterior; plug-in for uniform).
-    - ``clamp_observed``: force observed tokens (absorbing views) to one-hot.
-
-    Components extend the shared step through optional capabilities, so recipes
-    (e.g. REPLAiD) need no class of their own:
-
-    - a time sampler may return a draw object with ``.time`` (an estimator
-      allocation), declare ``min_batch``, expose ``proposal_density`` (importance
-      density of the local time, passed to the objective) and ``adaptation_loss``
-      (a zero-valued variance surrogate added in training), and observe objective
-      terms through ``observe_terms`` instead of ``observe``;
-    - a schedule may expose ``training_coefficients`` (see views.point) and
-      ``observe_terms``;
-    - an objective may return an ``ObjectiveResult`` and declare
-      ``supports_sequence_layout = False``;
-    - a parameterization with ``corrected_logits`` gets the state, coefficients and
-      codebook of its ``prior_view`` before every posterior pathway;
-    - the prediction coordinator's ``selected_gradients``/``fixed_feedback``
-      route self-conditioned rows and their bootstrap feedback;
-    - ``corrupt_all`` corrupts every position, including prompts.
+    - ``TimeSampler``: ``min_batch``, ``draw_times() -> TimeDraw``,
+      ``sample_uniform()`` / ``map_time()`` (for ``adaptive_time_views``),
+      ``proposal_density()``, ``adaptation_loss()``, and ``observe_step()``.
+    - ``Objective``: ``validate_recipe()``, ``supports_sequence_layout``,
+      ``requires_context``, returning tokenwise loss or ``ObjectiveResult``.
+    - ``Schedule``: stateless ``evaluate(time, adapt=True) -> (coeffs, handle)``
+      stored on the local ``ViewPoint`` (never on ``self``) and wired by
+      ``apply_adaptation()`` only during training.
+    - ``Parameterization``: ``validate_views()`` and ``adjust_logits()``;
+      ``PredictionCoordinator.plan_training()`` owns self-conditioning routing.
     """
 
     supports_sequence_layout = True
@@ -76,23 +73,28 @@ class HybridDiffusion(PosteriorDiffusion):
         views=None,
         corrupt_all=False,
     ):
-        """``views`` holds the views on the algorithm, for a network with a
-        single-state input slot (e.g. a continuous network); otherwise the
-        network's own views input supplies them."""
         super().__init__(prediction)
         if views is None and getattr(model, "views", None) is None:
-            raise TypeError("HybridDiffusion requires a fused-stream hybrid model")
+            raise IncompatibleRecipeError(
+                "HybridDiffusion requires a fused-stream hybrid model"
+            )
         if views is not None and getattr(model, "views", None) is not None:
-            raise ValueError("give views either to the network or to the algorithm")
+            raise IncompatibleRecipeValueError(
+                "give views either to the network or to the algorithm"
+            )
         if not callable(getattr(predictor, self._pathway("training"), None)):
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 f"HybridDiffusion requires a parameterization with {self._pathway('training')}"
             )
-        for view in model.views if views is None else views:
+        resolved_views = model.views if views is None else views
+        for view in resolved_views:
             validate_adaptive_feedback(view.schedule, predictor)
             validate_adaptive_feedback(view.time_map, predictor)
-            if getattr(view.process, "prediction_kind", "posterior") != self.prediction_kind:
-                raise TypeError(
+            if (
+                getattr(view.process, "prediction_kind", "posterior")
+                != self.prediction_kind
+            ):
+                raise IncompatibleRecipeError(
                     "hybrid views must consume clean-token posteriors; "
                     "for uniform noise select process=uniform_posterior "
                     "(PosteriorUniformProcess), not the plug-in uniform process"
@@ -101,8 +103,6 @@ class HybridDiffusion(PosteriorDiffusion):
                 )
         self.model, self.predictor = model, predictor
         if views is not None:
-            # Registered after the network and predictor, where the standalone
-            # classes held process, schedule and representation.
             self.own_views = torch.nn.ModuleList(views)
         self.time_sampler, self.objective = time_sampler, objective
         self.length = length
@@ -114,12 +114,22 @@ class HybridDiffusion(PosteriorDiffusion):
                 type(i) is not int or i < 0 or i >= len(self.views)
                 for i in self.adaptive_time_views
             ):
-                raise ValueError("adaptive_time_views must contain valid view indices")
-            if not hasattr(time_sampler, "uniform") or not callable(time_sampler):
-                raise TypeError(
+                raise IncompatibleRecipeValueError(
+                    "adaptive_time_views must contain valid view indices"
+                )
+            if not getattr(time_sampler, "supports_view_mapping", False):
+                raise IncompatibleRecipeError(
                     "view-local adaptive time requires a sampler with uniform draws "
                     "and a quantile map"
                 )
+        if hasattr(predictor, "validate_views"):
+            predictor.validate_views(self.views)
+        if hasattr(objective, "validate_recipe"):
+            objective.validate_recipe(
+                self.views,
+                time_sampler,
+                synchronize_committed=self.synchronize_committed,
+            )
         self.validate_prediction()
 
     @property
@@ -127,24 +137,32 @@ class HybridDiffusion(PosteriorDiffusion):
         own = self._modules.get("own_views")
         return self.model.views if own is None else own
 
-    def _adaptive_time(self, time):
-        mapped = self.time_sampler(time)
-        # A flat CDF tail can make the generalized inverse send 1 to an
-        # interior time. Priors require the exact pure-noise endpoint, and
-        # the clean endpoint must remain exact too. Leave interior draws alone.
-        return torch.where((time == 0) | (time == 1), time, mapped)
+    def _snapshots(self, states, points):
+        return tuple(
+            ViewSnapshot(view, state, local_point)
+            for view, state, local_point in zip(self.views, states, points)
+        )
 
     def points(
-        self, global_time, *, training=False, corruption_mask=None, sequence_layout=None
+        self,
+        global_time,
+        *,
+        training=False,
+        adapt=False,
+        corruption_mask=None,
+        sequence_layout=None,
     ):
         adaptive_time = (
-            self._adaptive_time(global_time) if self.adaptive_time_views else global_time
+            self.time_sampler.map_time(global_time)
+            if self.adaptive_time_views
+            else global_time
         )
         return tuple(
             point(
                 view,
                 adaptive_time if index in self.adaptive_time_views else global_time,
                 training=training,
+                adapt=adapt,
                 corruption_mask=corruption_mask,
                 sequence_layout=sequence_layout,
             )
@@ -158,11 +176,11 @@ class HybridDiffusion(PosteriorDiffusion):
         # Exactly one fused vector is fed back, regardless of view count.
         return self.model.clean_embedding(probabilities)
 
-    def _corrupt(self, tokens, points, corruption_mask, detached_rows=None):
-        """Noisy state per view (override for e.g. condition dropout).
-
-        ``detached_rows`` detaches those rows' clean encodings (denoiser-only rows).
-        """
+    def _corrupt(
+        self, tokens, points, corruption_mask, detached_rows=None, *, training=False
+    ):
+        """Noisy state per view (override for e.g. condition dropout)."""
+        del training
         return tuple(
             view.process.corrupt_state(
                 detach_rows(view.representation.encode(tokens), detached_rows),
@@ -172,64 +190,70 @@ class HybridDiffusion(PosteriorDiffusion):
             for view, local in zip(self.views, points)
         )
 
-    def _objective_context(self, time, points, states, **entries):
-        coefficients = tuple(local.coefficients for local in points)
-        path = coefficients[0] if len(coefficients) == 1 else None
-        return ObjectiveContext(
-            time=time,
-            alpha=getattr(path, "alpha", None),
-            sigma=getattr(path, "sigma", None),
-            processes=tuple(view.process for view in self.views),
-            coefficients=coefficients,
-            states=states,
-            representations=tuple(view.representation for view in self.views),
-            schedules=tuple(view.schedule for view in self.views),
-            **entries,
+    def _step_context(
+        self, draw, states, points, loss_mask, corruption_mask, detached_rows
+    ):
+        return StepContext(
+            draw=draw,
+            views=self._snapshots(states, points),
+            loss_mask=loss_mask,
+            corruption_mask=corruption_mask,
+            detached_rows=detached_rows,
         )
 
-    def _objective(self, objective, prediction, tokens, time, points, states, **entries):
-        """Per-token loss (override for objectives with another signature).
-
-        ``entries`` are the optional ObjectiveContext entries (masks, time draw,
-        proposal density, detached rows)."""
+    def _objective(self, objective, prediction, tokens, step_context):
+        """Per-token loss (override for objectives with another signature)."""
         if getattr(objective, "requires_context", False):
-            return objective(
-                prediction,
-                tokens,
-                context=self._objective_context(time, points, states, **entries),
-            )
+            return objective(prediction, tokens, context=step_context)
         return objective(prediction, tokens)
 
     def _observe(
-        self, sampler, feedback_time, time, points, prediction, tokens, per_token, loss_mask, step,
-        *, terms=None, draw=None, detached_rows=None,
+        self,
+        sampler,
+        feedback_time,
+        draw,
+        points,
+        prediction,
+        tokens,
+        result,
+        loss_mask,
+        detached_rows,
+        step,
     ):
-        """Training-loss feedback to the time sampler and each view's clocks.
-
-        Components with ``observe_terms`` receive the objective's named terms
-        (and the time draw) instead of the total tokenwise loss."""
-        observation = dict(draw=draw, loss_mask=loss_mask, detached_rows=detached_rows)
-        observe_terms = getattr(sampler, "observe_terms", None)
-        observe_time = getattr(sampler, "observe", None)
-        if callable(observe_terms):
-            if terms is None:
-                raise ValueError(
-                    f"{type(sampler).__name__} observes objective terms; "
-                    f"{type(self.objective).__name__} reports none"
-                )
-            observe_terms(terms, **observation)
-        elif observe_time is not None:
-            observe_time(feedback_time, per_token, loss_mask, step)
+        """Training-loss feedback to the time sampler and each view's schedules."""
+        if isinstance(sampler, TimeSampler):
+            sampler.observe_step(
+                feedback_time, result, draw, loss_mask, detached_rows, step
+            )
+        else:
+            observe = getattr(sampler, "observe", None)
+            if callable(observe):
+                observe(feedback_time, result.total, loss_mask, step)
         for view, local in zip(self.views, points):
             observe_training_loss(
-                view.time_map, time, prediction, tokens, per_token, loss_mask, step=step, training=True
+                view.time_map,
+                draw.time,
+                prediction,
+                tokens,
+                result.total,
+                loss_mask,
+                step=step,
+                training=True,
             )
             observe_training_loss(
-                view.schedule, local.time, prediction, tokens, per_token, loss_mask, step=step, training=True
+                view.schedule,
+                local.time,
+                prediction,
+                tokens,
+                result.total,
+                loss_mask,
+                step=step,
+                training=True,
             )
-            schedule_terms = getattr(view.schedule, "observe_terms", None)
-            if callable(schedule_terms):
-                schedule_terms(terms or {}, **observation)
+            if local.adaptation is not None:
+                view.schedule.apply_adaptation(
+                    local.adaptation, result, draw, loss_mask, detached_rows
+                )
 
     def _observed(self, states):
         for state in states:
@@ -239,27 +263,16 @@ class HybridDiffusion(PosteriorDiffusion):
             states[0].shape[:2], dtype=torch.long, device=states[0].device
         )
 
-    def _corrects_logits(self):
-        return callable(getattr(self.predictor, "corrected_logits", None))
-
-    def prediction_transform(self, states, points, detached_rows=None):
-        """State-dependent correction before the shared posterior pathway.
-
-        A parameterization with ``corrected_logits`` (the Gaussian-prior
-        posterior) receives its ``prior_view``'s state, coefficients and codebook;
-        ``detached_rows`` detaches those rows' codebook reads."""
-        if not self._corrects_logits():
+    def _logits_transform(self, states, points, detached_rows=None):
+        snapshots = self._snapshots(states, points)
+        adjust = getattr(self.predictor, "adjust_logits", None)
+        if adjust is None:
             return self.prediction_logits
-        index = getattr(self.predictor, "prior_view", 0)
-        state, path = states[index], points[index].coefficients
-        table = self.views[index].representation.codebook()
-        return lambda logits: self.predictor.corrected_logits(
-            logits, state, path.alpha, path.sigma, table, detached_rows
+        return lambda logits: adjust(
+            self.prediction_logits(logits), snapshots, detached_rows
         )
 
     def training_prediction(self, *state, selected=None, fixed=None):
-        """``selected``: denoiser-only rows chosen by the loss (also the bootstrap
-        rows); ``fixed``: (tokens, corruption_mask) for clean fixed feedback."""
         options = {
             key: value
             for key, value in dict(selected=selected, fixed=fixed).items()
@@ -281,29 +294,44 @@ class HybridDiffusion(PosteriorDiffusion):
         return transform
 
     def _prediction(
-        self, pathway, states, points, global_time, trajectory=None, *, selected=None, fixed=None
+        self,
+        pathway,
+        states,
+        points,
+        global_time,
+        trajectory=None,
+        *,
+        selected=None,
+        fixed=None,
     ):
         options = {}
         routed = selected
-        if (
+        needs_bootstrap_plan = (
             pathway == self._pathway("training")
             and trajectory is None
             and self.prediction.enabled
-            and (selected is not None or fixed is not None or self._corrects_logits())
-        ):
-            # Choose the bootstrap rows here so their own state-dependent
-            # correction and feedback can be formed (the draw the coordinator
-            # would make).
+            and (
+                selected is not None
+                or fixed is not None
+                or type(self.predictor).adjust_logits
+                is not getattr(
+                    type(self.predictor).__mro__[-2], "adjust_logits", None
+                )
+            )
+        )
+        if needs_bootstrap_plan:
             if selected is None:
                 selected = self.prediction.select(
                     len(states[0]), states[0].device, self.model.training
                 )
             options["selected"] = selected
-            options["bootstrap_logits_transform"] = self.prediction_transform(
+            options["bootstrap_logits_transform"] = self._logits_transform(
                 select_batch(states, selected), select_batch(points, selected)
             )
             if fixed is not None and self.prediction.source == "posterior_mean":
-                options["bootstrap_feedback_transform"] = self._clean_feedback(fixed, selected)
+                options["bootstrap_feedback_transform"] = self._clean_feedback(
+                    fixed, selected
+                )
         result = self.prediction.predict(
             self.model,
             self.predictor,
@@ -311,7 +339,7 @@ class HybridDiffusion(PosteriorDiffusion):
             self._observed(states),
             pathway,
             mean=self.prediction_mean,
-            logits_transform=self.prediction_transform(states, points, routed),
+            logits_transform=self._logits_transform(states, points, routed),
             trajectory=trajectory,
             training_pathway=self._pathway("training"),
             **options,
@@ -322,12 +350,33 @@ class HybridDiffusion(PosteriorDiffusion):
             observed_tokens = getattr(view.process, "observed_tokens", None)
             if observed_tokens is not None:
                 observed, committed = observed_tokens(state)
-                fixed = torch.full_like(result, -torch.inf)
-                fixed.scatter_(
+                fixed_logits = torch.full_like(result, -torch.inf)
+                fixed_logits.scatter_(
                     -1, observed.clamp_max(result.shape[-1] - 1)[..., None], 0
                 )
-                result = torch.where(committed[..., None], fixed, result)
+                result = torch.where(committed[..., None], fixed_logits, result)
         return result
+
+    def _draw_times(self, sampler, batch, device, time_context):
+        if self.adaptive_time_views:
+            time = sampler.sample_uniform(batch, device, **time_context)
+            feedback_time = sampler.map_time(time)
+            density = sampler.proposal_density(feedback_time)
+            return ensure_time_draw(time, density=density), feedback_time
+        if isinstance(sampler, TimeSampler):
+            draw = sampler.draw_times(batch, device, **time_context)
+        else:
+            draw = ensure_time_draw(sampler.sample(batch, device, **time_context))
+        density = (
+            draw.density
+            if draw.density is not None
+            else (
+                sampler.proposal_density(draw.time)
+                if isinstance(sampler, TimeSampler)
+                else None
+            )
+        )
+        return ensure_time_draw(draw, density=density), draw.time
 
     def loss(
         self,
@@ -343,17 +392,14 @@ class HybridDiffusion(PosteriorDiffusion):
         pure_noise=False,
         **time_context,
     ):
-        """``time_sampler``/``objective`` override the defaults for this call and
-        ``pure_noise`` trains a one-view keep-rate recipe at keep=0 (block-size
-        mixtures use these)."""
-        default_sampler = self.time_sampler if time_sampler is None else time_sampler
+        sampler = self.time_sampler if time_sampler is None else time_sampler
         objective = self.objective if objective is None else objective
-        minimum = getattr(default_sampler, "min_batch", 1)
+        minimum = sampler.min_batch if isinstance(sampler, TimeSampler) else 1
         if len(tokens) < minimum:
-            # An allocating sampler needs rows for every estimator: replicate the
-            # batch and report the original token count and loss sum.
             if sequence_layout is not None:
-                raise ValueError("batch replication does not combine with sequence layouts")
+                raise ValueError(
+                    "batch replication does not combine with sequence layouts"
+                )
             repeats = -(-minimum // len(tokens))
             result = self.loss(
                 tokens.repeat(repeats, 1),
@@ -372,8 +418,6 @@ class HybridDiffusion(PosteriorDiffusion):
         if sequence_layout is not None and not getattr(
             objective, "supports_sequence_layout", True
         ):
-            from core.contracts import IncompatibleRecipeValueError
-
             raise IncompatibleRecipeValueError(
                 f"{type(objective).__name__} does not support block sequence layouts"
             )
@@ -382,85 +426,82 @@ class HybridDiffusion(PosteriorDiffusion):
         elif corruption_mask is None:
             corruption_mask = loss_mask
         if self.adaptive_time_views and time_sampler is not None:
-            raise ValueError("per-call time samplers do not combine with adaptive views")
-        # Keep the coordinator/discrete clock uniform. Only selected continuous
-        # views receive the learned quantile map, in training AND generation.
-        sampler = (
-            default_sampler.uniform if self.adaptive_time_views else default_sampler
+            raise IncompatibleRecipeValueError(
+                "per-call time samplers do not combine with adaptive views"
+            )
+        draw, feedback_time = self._draw_times(
+            sampler, len(tokens), tokens.device, time_context
         )
-        draw = sampler.sample(len(tokens), tokens.device, **time_context)
-        time, draw = (draw, None) if torch.is_tensor(draw) else (draw.time, draw)
-        feedback_time = self._adaptive_time(time) if self.adaptive_time_views else time
-        proposal_density = getattr(default_sampler, "proposal_density", None)
-        density = proposal_density(feedback_time) if callable(proposal_density) else None
-        selected = (
-            self.prediction.select(len(tokens), tokens.device, training)
-            if getattr(self.prediction, "selected_gradients", "all") == "denoiser_only"
-            else None
+        detached_rows, fixed_clean = self.prediction.plan_training(
+            len(tokens), tokens.device, training, tokens, corruption_mask
         )
         points = self.points(
-            time,
+            draw.time,
             training=True,
+            adapt=training,
             corruption_mask=corruption_mask,
             sequence_layout=sequence_layout,
         )
         if pure_noise:
-            from core.objectives.cross_entropy import CrossEntropy
-
-            if not isinstance(objective, CrossEntropy):
-                raise ValueError("pure-noise training requires a CE objective")
-            if len(points) != 1 or not isinstance(points[0].coefficients, tuple):
-                raise ValueError("pure-noise training needs one keep-rate view")
-            keep, derivative = points[0].coefficients
-            points = (ViewPoint(points[0].time, (torch.zeros_like(keep), derivative)),)
-        if selected is not None:
-            # Denoiser-only rows: their schedule coefficients and clean
-            # encodings do not train the schedule or representation.
+            if getattr(objective, "requires_context", False):
+                raise IncompatibleRecipeValueError(
+                    "pure-noise training requires an unweighted CE objective"
+                )
+            points = _pure_noise_points(points)
+        if detached_rows is not None:
             points = tuple(
-                ViewPoint(local.time, detach_rows(local.coefficients, selected))
+                ViewPoint(
+                    local.time,
+                    detach_rows(local.coefficients, detached_rows),
+                    adaptation=local.adaptation,
+                )
                 for local in points
             )
-            states = self._corrupt(tokens, points, corruption_mask, detached_rows=selected)
-        else:
-            states = self._corrupt(tokens, points, corruption_mask)
+        states = self._corrupt(
+            tokens,
+            points,
+            corruption_mask,
+            detached_rows=detached_rows,
+            training=training,
+        )
         if self.synchronize_committed:
             states = self._synchronize_committed(states)
-        fixed = (
-            (tokens, corruption_mask)
-            if getattr(self.prediction, "fixed_feedback", "prediction") == "clean"
-            else None
-        )
-        options = {
+        pred_options = {
             key: value
-            for key, value in dict(selected=selected, fixed=fixed).items()
+            for key, value in dict(selected=detached_rows, fixed=fixed_clean).items()
             if value is not None
         }
-        prediction = self.training_prediction(states, points, time, **options)
-        per_token = self._objective(
-            objective, prediction, tokens, time, points, states,
-            loss_mask=loss_mask, corruption_mask=corruption_mask, time_draw=draw,
-            time_density=density, detached_rows=selected,
+        prediction = self.training_prediction(states, points, draw.time, **pred_options)
+        step_context = self._step_context(
+            draw, states, points, loss_mask, corruption_mask, detached_rows
         )
-        result = per_token if isinstance(per_token, ObjectiveResult) else None
-        if result is not None:
-            per_token = result.total
+        raw_loss = self._objective(objective, prediction, tokens, step_context)
+        result = (
+            raw_loss
+            if isinstance(raw_loss, ObjectiveResult)
+            else ObjectiveResult(raw_loss)
+        )
+        per_token = result.total
         weights = loss_mask.to(per_token)
         count = weights.sum()
         if count <= 0:
             raise ValueError("loss mask must include at least one target")
         if training:
-            adaptation_loss = getattr(default_sampler, "adaptation_loss", None)
-            if callable(adaptation_loss):
-                if result is None or result.estimate is None:
-                    raise ValueError(
-                        f"{type(default_sampler).__name__} needs an objective that "
-                        "reports per-example estimates (ObjectiveResult.estimate)"
-                    )
-                per_token = per_token + adaptation_loss(result.estimate, density)[:, None] * weights
+            if isinstance(sampler, TimeSampler):
+                surrogate = sampler.adaptation_loss(result, draw.density)
+                if surrogate is not None:
+                    per_token = per_token + surrogate[:, None] * weights
             self._observe(
-                default_sampler, feedback_time, time, points, prediction, tokens, per_token,
-                loss_mask, step, terms=None if result is None else result.terms, draw=draw,
-                detached_rows=selected,
+                sampler,
+                feedback_time,
+                draw,
+                points,
+                prediction,
+                tokens,
+                ObjectiveResult(per_token, estimate=result.estimate, terms=result.terms),
+                loss_mask,
+                detached_rows,
+                step,
             )
         total = (per_token * weights).sum()
         return {

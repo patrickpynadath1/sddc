@@ -14,16 +14,37 @@ variance surrogate. Requires binary loss masks and ``corruption_mask == loss_mas
 """
 import torch
 
+from core.contracts import IncompatibleRecipeError
+from .base import Objective
 from .gaussian_elbo import gaussian_diffusion_weight, gaussian_prior_kl, token_cross_entropy
 from .weighting import ObjectiveResult
 
 
-class HybridELBO:
+class HybridELBO(Objective):
     requires_context = True
     supports_sequence_layout = False
 
     def __init__(self, gaussian_view=0, reveal_view=1):
         self.gaussian_view, self.reveal_view = gaussian_view, reveal_view
+
+    def validate_recipe(self, views, time_sampler, *, synchronize_committed=False):
+        del time_sampler, synchronize_committed
+        if max(self.gaussian_view, self.reveal_view) >= len(views) or min(
+            self.gaussian_view, self.reveal_view
+        ) < 0:
+            raise IncompatibleRecipeError(
+                f"HybridELBO requires views {self.gaussian_view} and {self.reveal_view}"
+            )
+        if not callable(getattr(views[self.reveal_view].process, "observed_tokens", None)):
+            raise IncompatibleRecipeError(
+                "HybridELBO reveal_view requires an absorbing process exposing observed_tokens"
+            )
+        if not callable(
+            getattr(views[self.gaussian_view].representation, "posterior_mean", None)
+        ):
+            raise IncompatibleRecipeError(
+                "HybridELBO gaussian_view requires a representation exposing posterior_mean"
+            )
 
     def __call__(self, log_probs, tokens, *, context=None):
         if context is None or context.loss_mask is None:

@@ -1,7 +1,9 @@
 """Quantize a global time sampler onto positive D3PM training steps."""
 
+from .base import TimeSampler
 
-class DiscreteTimeSampler:
+
+class DiscreteTimeSampler(TimeSampler):
     def __init__(self, base, steps=1000):
         if not isinstance(steps, int) or steps < 2:
             raise ValueError("D3PM steps must be an integer >= 2")

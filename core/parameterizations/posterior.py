@@ -90,6 +90,13 @@ class PosteriorParameterization:
         """Measure the full posterior before commitment projection."""
         return predictive_entropy(log_probs)
 
+    def validate_views(self, views):
+        del views
+
+    def adjust_logits(self, logits, snapshots, detached_rows=None):
+        del snapshots, detached_rows
+        return logits
+
     def probabilities(
         self,
         prediction,

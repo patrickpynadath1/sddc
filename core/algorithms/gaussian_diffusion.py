@@ -5,13 +5,12 @@ One Gaussian view held by the algorithm. The schedule's training-time coordinate
 sampler's feedback.
 """
 
-from dataclasses import replace
-
 from core.modifiers.hybrid.one_view import OneViewAlgorithm
 from core.modifiers.hybrid.training import HybridDiffusion
 from core.modifiers.hybrid.views import DiffusionView, ViewPoint
 from core.representations.one_hot import OneHotRepresentation
 from core.samplers.hybrid_updates import GaussianVelocityEulerUpdate
+from core.time_sampling.base import TimeDraw
 
 
 class GaussianDiffusion(OneViewAlgorithm, HybridDiffusion):
@@ -68,13 +67,17 @@ class GaussianDiffusion(OneViewAlgorithm, HybridDiffusion):
         )
         return self.representation.posterior_mean(probabilities)
 
-    def _objective_context(self, time, points, states, **entries):
+    def _step_context(
+        self, draw, states, points, loss_mask, corruption_mask, detached_rows
+    ):
         # Objectives see the training-time coordinate the network saw.
-        return replace(
-            super()._objective_context(time, points, states, **entries), time=points[0].time
+        local_draw = TimeDraw(points[0].time, draw.density, draw.roles)
+        return super()._step_context(
+            local_draw, states, points, loss_mask, corruption_mask, detached_rows
         )
 
-    def _observe(self, sampler, feedback_time, time, points, *rest, **observation):
+    def _observe(self, sampler, feedback_time, draw, points, *rest):
         # The time sampler observes the schedule's training-time coordinate,
         # as in existing adaptive Gaussian runs (a <=training_epsilon rescaling).
-        super()._observe(sampler, points[0].time, time, points, *rest, **observation)
+        del feedback_time
+        super()._observe(sampler, points[0].time, draw, points, *rest)

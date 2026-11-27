@@ -67,7 +67,10 @@ class SeddAbsorb(OneViewAlgorithm, HybridDiffusion):
             )
         return super().generate(sampler, prompt_tokens, prompt_mask)
 
-    def _prediction(self, pathway, states, points, global_time, trajectory=None):
+    def _prediction(
+        self, pathway, states, points, global_time, trajectory=None, **options
+    ):
+        del options
         # Scores are scaled by the noise level -log(keep) the network sees.
         keep = points[0].coefficients[0]
         sigma = -keep.clamp_min(torch.finfo(keep.dtype).tiny).log()
@@ -82,6 +85,9 @@ class SeddAbsorb(OneViewAlgorithm, HybridDiffusion):
             training_pathway=self._pathway("training"),
         )
 
-    def _objective(self, objective, prediction, tokens, time, points, states, **entries):
-        keep, derivative = points[0].coefficients  # CE may come as a per-call override
-        return keep_rate_objective(objective, prediction, states[0], tokens, time, keep, derivative)
+    def _objective(self, objective, prediction, tokens, step_context):
+        snapshot = step_context.views[0]
+        keep, derivative = snapshot.coefficients  # CE may come as a per-call override
+        return keep_rate_objective(
+            objective, prediction, snapshot.state, tokens, step_context.time, keep, derivative
+        )

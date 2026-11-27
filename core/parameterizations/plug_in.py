@@ -63,6 +63,13 @@ class PlugInParameterization:
         probabilities = prediction.exp().float()
         return -torch.special.xlogy(probabilities, probabilities).sum(-1)
 
+    def validate_views(self, views):
+        del views
+
+    def adjust_logits(self, logits, snapshots, detached_rows=None):
+        del snapshots, detached_rows
+        return logits
+
     def probabilities(
         self,
         prediction,

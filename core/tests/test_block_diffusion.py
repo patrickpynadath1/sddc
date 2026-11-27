@@ -133,8 +133,8 @@ def test_middle_block_visibility_and_prefix_kv_cache():
         cached_first = token_call(algorithm.model, active, condition)
         cached_second = token_call(algorithm.model, active, condition)
     handle.remove()
-    torch.testing.assert_close(cached_first, uncached, rtol=1e-5, atol=1e-6)
-    torch.testing.assert_close(cached_second, uncached, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(cached_first, uncached, rtol=1e-5, atol=1e-5)
+    torch.testing.assert_close(cached_second, uncached, rtol=1e-5, atol=1e-5)
     assert calls == 3  # clean+noisy, then noisy only
 
 

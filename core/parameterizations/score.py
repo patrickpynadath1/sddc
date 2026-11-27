@@ -25,6 +25,13 @@ class AbsorbingScoreParameterization:
 
     sampling_score = greedy_score = training_score
 
+    def validate_views(self, views):
+        del views
+
+    def adjust_logits(self, logits, snapshots, detached_rows=None):
+        del snapshots, detached_rows
+        return logits
+
     def at_noise(self, sigma):
         """The score endpoints with ``sigma`` bound, called as ``(logits, state)``."""
         return _ScoresAtNoise(self, sigma)
@@ -36,5 +43,8 @@ class _ScoresAtNoise:
 
     def training_score(self, logits, state):
         return self.parameterization.training_score(logits, state, self.sigma)
+
+    def adjust_logits(self, logits, snapshots, detached_rows=None):
+        return self.parameterization.adjust_logits(logits, snapshots, detached_rows)
 
     sampling_score = greedy_score = training_score

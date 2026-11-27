@@ -14,7 +14,9 @@ t = 0 term, diffusion rows the integral, each scaled by its share of the batch.
 
 import torch
 
+from core.contracts import IncompatibleRecipeError
 from core.modifiers.self_conditioning.gradient_routing import detach_selected, embedding_mean
+from .base import Objective
 from .weighting import ObjectiveResult
 
 
@@ -52,7 +54,7 @@ def _context_view(context, view):
     )
 
 
-class GaussianELBO:
+class GaussianELBO(Objective):
     """Prior KL + reconstruction CE (t = 0 rows) + weighted embedding MSE.
 
     Requires an allocated time draw (``reconstruction`` rows); denoiser-only rows
@@ -64,6 +66,19 @@ class GaussianELBO:
 
     def __init__(self, view=0):
         self.view = view
+
+    def validate_recipe(self, views, time_sampler, *, synchronize_committed=False):
+        from core.time_sampling.adaptive_allocation import AdaptiveTimeAllocation
+
+        del synchronize_committed
+        if not 0 <= self.view < len(views):
+            raise IncompatibleRecipeError(
+                f"GaussianELBO view index {self.view} out of range for {len(views)} views"
+            )
+        if not isinstance(time_sampler, AdaptiveTimeAllocation):
+            raise IncompatibleRecipeError(
+                "GaussianELBO requires AdaptiveTimeAllocation time sampler"
+            )
 
     def __call__(self, log_probs, tokens, *, context=None):
         representation, path, schedule = _context_view(context, self.view)

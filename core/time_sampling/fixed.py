@@ -2,9 +2,10 @@
 
 import math
 import torch
+from .base import TimeSampler
 
 
-class FixedTimeSampler:
+class FixedTimeSampler(TimeSampler):
     def __init__(self, time=1.0):
         if not math.isfinite(time) or not 0 <= time <= 1:
             raise ValueError("time must be in [0, 1]")

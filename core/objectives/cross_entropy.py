@@ -5,8 +5,10 @@ import math
 import torch
 from torch import nn
 
+from .base import Objective
 
-class CrossEntropy(nn.Module):
+
+class CrossEntropy(Objective, nn.Module):
     def __init__(self, label_smoothing=0.0, weighting=None):
         super().__init__()
         if not math.isfinite(label_smoothing) or not 0 <= label_smoothing <= 1:

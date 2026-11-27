@@ -5,24 +5,26 @@ interior shape receives the per-example multiplier ``2 * L_b`` on its gradient,
 where ``L_b`` is the masked mean of the named objective term (VDM's variance
 gradient). Reconstruction rows of an allocated time draw and denoiser-only
 self-conditioned rows get zero. Endpoints keep their ordinary gradients.
+
+Adaptation hook state is returned per forward call (never stored on ``self``),
+so validation calls and concurrent/nested evaluations never leak mutable state.
 """
 
-from dataclasses import dataclass
 import math
 import torch
 from torch import nn
 from torch.nn import functional as F
 
+from core.objectives.reductions import masked_example_mean
 from core.representations.spec import RepresentationRequirements
 from .gaussian_path import path_from_gamma
-from core.objectives.reductions import masked_example_mean
 
 
-@dataclass
 class ScheduleGradient:
-    """Per-forward hook state; never persisted across batches or checkpoints."""
+    """Per-forward hook handle; lives only on the local ViewPoint for one step."""
 
-    weight: torch.Tensor
+    def __init__(self, weight: torch.Tensor):
+        self.weight = weight
 
     def apply(self, gradient):
         return gradient * self.weight
@@ -34,36 +36,43 @@ class ScheduleGradient:
 
 
 class _VarianceAdaptation:
-    """Training-time shape-gradient hook driven by an objective term."""
+    """Stateless per-step shape-gradient adaptation driven by an objective term."""
 
-    def training_coefficients(self, time):
-        """Coefficients for a training step; registers the adaptation hook."""
-        if self.adaptation_term is None:
-            return self(time)
-        gamma, derivative, self._adaptation = self.gamma(time, 0)
-        return self.coefficients(gamma, derivative)
+    def evaluate(self, time, *, adapt=False):
+        """Return ``(coefficients, adaptation_handle)`` for one forward step."""
+        if not adapt or self.adaptation_term is None:
+            return self(time), None
+        gamma, derivative, adaptation = self.gamma(time, 0)
+        return self.coefficients(gamma, derivative), adaptation
 
-    def observe_terms(self, terms, *, draw=None, loss_mask=None, detached_rows=None):
-        adaptation = getattr(self, "_adaptation", None)
+    def apply_adaptation(
+        self, adaptation, result, draw=None, loss_mask=None, detached_rows=None
+    ):
+        """Wire the per-call gradient hook from the step's objective terms."""
         if self.adaptation_term is None or adaptation is None:
             return
+        terms = {} if result is None or result.terms is None else result.terms
         if self.adaptation_term not in terms:
             raise ValueError(
                 f"schedule adaptation needs objective term {self.adaptation_term!r}"
             )
         signal = terms[self.adaptation_term]
         if detached_rows is None:
-            detached_rows = torch.zeros(len(signal), dtype=torch.bool, device=signal.device)
-        adaptation.observe(
-            signal, getattr(draw, "reconstruction_count", 0), detached_rows, loss_mask
+            detached_rows = torch.zeros(
+                len(signal), dtype=torch.bool, device=signal.device
+            )
+        reconstruction_count = (
+            0 if draw is None else getattr(draw, "reconstruction_count", 0)
         )
-        self._adaptation = None
+        adaptation.observe(signal, reconstruction_count, detached_rows, loss_mask)
 
 
 class LearnedLogSNRSchedule(_VarianceAdaptation, nn.Module):
     representation_requirements = RepresentationRequirements(unit_normalized=True)
 
-    def __init__(self, gamma_min=-13.3, gamma_max=5.0, hidden_dim=16, adaptation_term=None):
+    def __init__(
+        self, gamma_min=-13.3, gamma_max=5.0, hidden_dim=16, adaptation_term=None
+    ):
         super().__init__()
         self.adaptation_term = adaptation_term
         if not math.isfinite(gamma_min + gamma_max) or gamma_max <= gamma_min:
@@ -170,9 +179,13 @@ class LinearLogSNRSchedule(LearnedLogSNRSchedule):
         if not math.isfinite(gamma_min + gamma_max) or gamma_max <= gamma_min:
             raise ValueError("gamma endpoints must be finite and increasing")
         self.adaptation_term = None
-        self.gamma_min = nn.Parameter(torch.tensor(float(gamma_min), dtype=torch.float64))
+        self.gamma_min = nn.Parameter(
+            torch.tensor(float(gamma_min), dtype=torch.float64)
+        )
         self.gamma_delta_raw = nn.Parameter(
-            torch.tensor(math.log(math.expm1(gamma_max - gamma_min)), dtype=torch.float64)
+            torch.tensor(
+                math.log(math.expm1(gamma_max - gamma_min)), dtype=torch.float64
+            )
         )
 
     def shape_and_derivative(self, time):
