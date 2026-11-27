@@ -1,12 +1,8 @@
 """Maps from the coordinator clock to a branch-local clock."""
 
 import torch
+from core.algorithms.views import IdentityTimeMap  # noqa: F401
 from core.noise_schedules.utils import check_unit_time
-
-
-class IdentityTimeMap:
-    def __call__(self, time):
-        return time
 
 
 class PowerTimeMap:

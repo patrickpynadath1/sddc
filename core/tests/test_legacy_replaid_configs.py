@@ -116,7 +116,7 @@ def test_hybrid_config_keeps_the_saved_recipe_values():
     module = TrainingModule(migrate_legacy_config(OmegaConf.create(legacy_hybrid())))
     algorithm = module.algorithm
     content = algorithm.model.input.views[0]
-    assert type(algorithm).__name__ == "HybridDiffusion"
+    assert type(algorithm).__name__ == "DiffusionAlgorithm"
     assert algorithm.model.input.context_projection.weight.shape == (32, 4)
     assert algorithm.model.input.context_scale == 1.5
     gamma_max = content.schedule.gamma_min + torch.nn.functional.softplus(content.schedule.gamma_delta_raw)
@@ -133,7 +133,7 @@ def test_replaid_config_keeps_prompt_policy_and_schedule():
     assert type(module.algorithm).__name__ == "GaussianDiffusion"
     assert module.algorithm.corrupt_all is False
     assert config.sampler.prompt_mode == "clean" and config.sampler.steps == 3
-    assert module.algorithm.own_views[0].schedule.input_weight.shape == (8,)
+    assert module.algorithm.views[0].schedule.input_weight.shape == (8,)
     assert module.algorithm.time_sampler.momentum == 0.9
 
 

@@ -37,7 +37,10 @@ def published_mdlm_state(state_dict):
         # Added to the original DiT after its no-AdaLN baseline; unused by MDLM.
         if rest == "position_rotary_emb.inv_freq":
             continue
-        state["algorithm.model." + rename_dit_key(rest)] = value
+        state[
+            "algorithm.model."
+            + rename_dit_key(rest, table="input.embedding.embedding")
+        ] = value
     return state
 
 

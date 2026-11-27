@@ -5,7 +5,7 @@ from contextvars import ContextVar
 import torch
 from torch import nn
 
-from core.models.modular import ModularDiT
+from core.models.modular import ModularDiT, TokenInput
 from core.models.components import DiffusionBlocks
 from core.models.prediction import ModelPrediction
 from core.models.kv_cache import append_key_value
@@ -30,7 +30,11 @@ class BlockDiffusionModel(nn.Module):
             raise IncompatibleRecipeError(
                 "block diffusion requires a model with fused-stream hidden interfaces"
             )
-        if input_model.views is None and input_model.time.coordinate.startswith("negative_log_keep"):
+        if (
+            input_model.views is None
+            and not isinstance(input_model.input, TokenInput)
+            and input_model.time.coordinate.startswith("negative_log_keep")
+        ):
             # The clean prefix of a single-state network runs on a Gaussian path
             # (time 0, sigma 0, alpha 1), where a keep-rate coordinate is undefined.
             raise IncompatibleRecipeError(

@@ -1,8 +1,10 @@
 """Shared token-diffusion helpers, without sampling mathematics."""
 
+from core.algorithms.views import DiffusionView
 from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
 from core.objectives.cross_entropy import CrossEntropy
 from core.objectives.weighting import ObjectiveContext
+from core.representations.tokens import TokenRepresentation
 
 from .adaptive import validate_adaptive_feedback
 
@@ -41,15 +43,8 @@ def validate_discrete_recipe(model, predictor, schedule, prediction):
         )
 
 
-def absorbing_token_network(model, process, schedule, update):
-    """One absorbing token view bound to ``model``'s embedding table, conditioned
-    on ``-log(keep)`` (keep clamped at the dtype's smallest normal)."""
-    from core.modifiers.hybrid.views import DiffusionView
-    from core.representations.noisy_inputs import TokenRepresentation
-
-    table = model.token_table
-    representation = TokenRepresentation(*table.shape, embedding=table)
-    view = DiffusionView(process, schedule, representation, update)
+def absorbing_token_view(model, process, schedule, update):
+    """One absorbing token view paired with a TokenInput model conditioned on ``-log(keep)``."""
     model.time.coordinate = "negative_log_keep"
     model.time.epsilon = None
-    return model.bind_views([view])
+    return DiffusionView(process, schedule, TokenRepresentation(model.vocab_size), update)

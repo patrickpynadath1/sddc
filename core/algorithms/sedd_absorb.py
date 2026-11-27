@@ -6,16 +6,16 @@ the parameterization's score pathway.
 
 import torch
 
-from .discrete import absorbing_token_network, keep_rate_objective, validate_discrete_recipe
-from core.modifiers.hybrid.one_view import OneViewAlgorithm
-from core.modifiers.hybrid.training import HybridDiffusion
+from .diffusion import DiffusionAlgorithm
+from .discrete import absorbing_token_view, keep_rate_objective, validate_discrete_recipe
+from .one_view import OneViewAlgorithm
 from core.parameterizations.score import AbsorbingScoreParameterization
 from core.processes.absorbing import AbsorbingProcess
 from core.objectives.score_entropy import AbsorbingScoreEntropy
 from core.samplers.analytic import AbsorbingScoreUpdate
 
 
-class SeddAbsorb(OneViewAlgorithm, HybridDiffusion):
+class SeddAbsorb(OneViewAlgorithm, DiffusionAlgorithm):
     prediction_pathway = "score"
     # The process kind check stays "posterior": AbsorbingProcess declares no
     # prediction kind, and its view serves either a posterior or a score
@@ -51,9 +51,15 @@ class SeddAbsorb(OneViewAlgorithm, HybridDiffusion):
             raise ValueError(
                 "SEDD model, process and objective token spaces must agree"
             )
-        network = absorbing_token_network(model, process, schedule, AbsorbingScoreUpdate())
+        view = absorbing_token_view(model, process, schedule, AbsorbingScoreUpdate())
         super().__init__(
-            network, predictor, time_sampler, objective, length=length, prediction=prediction
+            model,
+            predictor,
+            time_sampler,
+            objective,
+            length=length,
+            prediction=prediction,
+            views=[view],
         )
 
     def generate(self, sampler, prompt_tokens, prompt_mask):

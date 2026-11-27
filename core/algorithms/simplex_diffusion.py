@@ -4,15 +4,15 @@ One Dirichlet view held by the algorithm; the network reads the raw sampler time
 The process and sampler own the transition mathematics.
 """
 
-from core.modifiers.hybrid.one_view import OneViewAlgorithm
-from core.modifiers.hybrid.training import HybridDiffusion
-from core.modifiers.hybrid.views import DiffusionView
+from core.algorithms.diffusion import DiffusionAlgorithm
+from core.algorithms.one_view import OneViewAlgorithm
+from core.algorithms.views import DiffusionView
 from core.modifiers.self_conditioning.sources import posterior_mean
 from core.representations.simplex_state import SimplexStateRepresentation
 from core.samplers.hybrid_updates import SimplexPosteriorUpdate
 
 
-class SimplexDiffusion(OneViewAlgorithm, HybridDiffusion):
+class SimplexDiffusion(OneViewAlgorithm, DiffusionAlgorithm):
     # Simplex states carry no observed (committed) tokens to clamp.
     clamp_observed = False
 

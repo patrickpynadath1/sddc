@@ -44,6 +44,13 @@ class TokenInput(nn.Module):
     def forward(self, state, point):
         return self.embedding(state)
 
+    def clean_embedding(self, probabilities):
+        table = self.table
+        if probabilities.shape[-1] > len(table):
+            raise ValueError("posterior vocabulary exceeds token table vocabulary")
+        with torch.autocast(probabilities.device.type, enabled=False):
+            return probabilities.float() @ table[: probabilities.shape[-1]].float()
+
 
 class SimplexInput(TokenInput):
     """Simplex log-states: expected embedding, or the argmax token's."""
@@ -436,29 +443,6 @@ class ModularDiT(TextDiT):
         width = layer.linear.out_features if layer is not None else len(self.output.embedding)
         return self.output_vocab_size or width
 
-    def bind_views(self, views, *, fusion=None, fp32_clean_embedding=False):
-        """Replace the token input with ``views`` that share its embedding table.
-
-        A one-view (or hybrid) token recipe built from a token network: the first
-        view's TokenRepresentation takes the input's table, so parameters, their
-        order and initialization are unchanged and no random numbers are drawn.
-        """
-        from core.representations.noisy_inputs import TokenRepresentation
-
-        if self.views is not None:
-            raise ValueError("this network already has views")
-        if type(self.input) is not TokenInput:
-            raise TypeError("only a token-input network binds views; pass views to HybridDiffusion")
-        if not isinstance(views[0].representation, TokenRepresentation):
-            raise TypeError("the network's token table needs a TokenRepresentation view")
-        table = self.input.table
-        with torch.random.fork_rng(devices=[]):
-            views_input = ViewsInput(views, self.vocab_size, table.shape[1], fusion=fusion)
-        views[0].representation.embedding = table
-        views[0].representation.fp32_clean_embedding = bool(fp32_clean_embedding)
-        self.input = views_input
-        return self
-
     def prepare(self, states, points, global_time, *, self_condition=None, apply_conditioning=True):
         """Noisy inputs -> (hidden, AdaLN condition), outside autocast."""
         with torch.autocast(states[0].device.type, enabled=False):
@@ -498,7 +482,7 @@ class ModularDiT(TextDiT):
             with torch.autocast(tokens.device.type, enabled=False):
                 hidden = self.input.embedding(tokens)
             return hidden, self.time.clean_condition(len(tokens), tokens.device)
-        from core.modifiers.hybrid.views import ViewPoint
+        from core.algorithms.views import ViewPoint
         from core.noise_schedules.gaussian_path import GaussianPath
 
         state = encode(tokens) if encode is not None else tokens

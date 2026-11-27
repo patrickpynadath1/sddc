@@ -49,15 +49,15 @@ prediction:
 optimizer:
   groups:
   - patterns:
-    - own_views.0.representation.table
-    - own_views.0.schedule.input_weight
-    - own_views.0.schedule.bias
-    - own_views.0.schedule.output_weight
+    - views.0.representation.table
+    - views.0.schedule.input_weight
+    - views.0.schedule.bias
+    - views.0.schedule.output_weight
     lr: 0.01
     weight_decay: 0.0
   - patterns:
-    - own_views.0.schedule.gamma_min
-    - own_views.0.schedule.gamma_max
+    - views.0.schedule.gamma_min
+    - views.0.schedule.gamma_max
     lr: 0.01
     weight_decay: 0.1
 sampler:

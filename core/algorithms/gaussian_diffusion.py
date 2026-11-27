@@ -5,15 +5,15 @@ One Gaussian view held by the algorithm. The schedule's training-time coordinate
 sampler's feedback.
 """
 
-from core.modifiers.hybrid.one_view import OneViewAlgorithm
-from core.modifiers.hybrid.training import HybridDiffusion
-from core.modifiers.hybrid.views import DiffusionView, ViewPoint
+from core.algorithms.diffusion import DiffusionAlgorithm
+from core.algorithms.one_view import OneViewAlgorithm
+from core.algorithms.views import DiffusionView, ViewPoint
 from core.representations.one_hot import OneHotRepresentation
 from core.samplers.hybrid_updates import GaussianVelocityEulerUpdate
 from core.time_sampling.base import TimeDraw
 
 
-class GaussianDiffusion(OneViewAlgorithm, HybridDiffusion):
+class GaussianDiffusion(OneViewAlgorithm, DiffusionAlgorithm):
     # Continuous states carry no observed tokens to clamp.
     clamp_observed = False
 

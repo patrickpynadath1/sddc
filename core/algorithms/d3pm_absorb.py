@@ -5,9 +5,9 @@ One absorbing view bound to the configured token network's embedding table.
 
 import torch
 
-from .discrete import absorbing_token_network, validate_discrete_recipe
-from core.modifiers.hybrid.one_view import OneViewAlgorithm
-from core.modifiers.hybrid.training import HybridDiffusion
+from .diffusion import DiffusionAlgorithm
+from .discrete import absorbing_token_view, validate_discrete_recipe
+from .one_view import OneViewAlgorithm
 from core.noise_schedules.log_linear import LogLinear
 from core.parameterizations.posterior import PosteriorParameterization
 from core.parameterizations.constraints import UnconstrainedPosterior, TokenExclusion
@@ -17,7 +17,7 @@ from core.samplers.hybrid_updates import DiscretePosteriorUpdate
 from core.time_sampling.discrete import DiscreteTimeSampler
 
 
-class D3PMAbsorb(OneViewAlgorithm, HybridDiffusion):
+class D3PMAbsorb(OneViewAlgorithm, DiffusionAlgorithm):
     # Training never forces observed tokens to one-hot: the bound needs the
     # predicted mask probability and a nonzero reconstruction loss at clean
     # inputs. Generation pathways keep observed tokens (see _prediction).
@@ -63,11 +63,15 @@ class D3PMAbsorb(OneViewAlgorithm, HybridDiffusion):
             raise ValueError("D3PM time sampler and objective step counts must match")
         if objective.mask_index != process.mask_index:
             raise ValueError("D3PM mask indices must match")
-        network = absorbing_token_network(
-            model, process, schedule, DiscretePosteriorUpdate()
-        )
+        view = absorbing_token_view(model, process, schedule, DiscretePosteriorUpdate())
         super().__init__(
-            network, predictor, time_sampler, objective, length=length, prediction=prediction
+            model,
+            predictor,
+            time_sampler,
+            objective,
+            length=length,
+            prediction=prediction,
+            views=[view],
         )
 
     def _prediction(

@@ -10,7 +10,6 @@ from torch import nn
 
 from core.algorithms.adaptive import observe_training_loss
 from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
-from core.modifiers.hybrid.views import point
 from core.noise_schedules.insertion import PowerInsertionSchedule
 from core.objectives.insertion import InsertionObjective
 from core.objectives.weighting import ObjectiveContext
@@ -39,7 +38,7 @@ class VariableLengthDiffusion(nn.Module):
         time_sampling_include_aux=False,
     ):
         super().__init__()
-        if not hasattr(algorithm, "views") or getattr(algorithm.model, "views", None) is None:
+        if not hasattr(algorithm, "views"):
             raise IncompatibleRecipeError(
                 "variable length requires a DiffusionView assembly; use one view for a single process"
             )
@@ -124,12 +123,14 @@ class VariableLengthDiffusion(nn.Module):
     def length(self):
         return self.algorithm.length
 
-    def points(self, time, *, training=False):
-        return tuple(point(view, time, training=training) for view in self.views)
+    def points(self, time, *, training=False, adapt=False):
+        return self.algorithm.points(time, training=training, adapt=adapt)
 
     def predict(self, states, points, time, valid, *, training=False, feedback=None):
         policy = self.prediction
         observed = self.algorithm._observed(states)
+        logits_transform = self.algorithm._logits_transform(states, points)
+        pathway = self.algorithm._pathway("training" if training else "sampling")
         nfe = 1
         if training and policy.enabled:
             selected = policy.select(len(valid), valid.device, self.model.training)
@@ -152,16 +153,16 @@ class VariableLengthDiffusion(nn.Module):
                         self.algorithm.predictor,
                         observed,
                         self.algorithm.prediction_mean,
-                        self.algorithm.prediction_logits,
+                        logits_transform,
+                        training_pathway=self.algorithm._pathway("training"),
                     )
                     feedback = torch.where(selected[:, None, None], value, 0)
                 nfe += 1
         output, counts, gap_logits = forward_features(
             self.model, self.gap_head, states, points, time, valid, feedback
         )
-        pathway = "training_posterior" if training else "sampling_posterior"
         token_log_probs = getattr(self.algorithm.predictor, pathway)(
-            output.logits, observed
+            logits_transform(output.logits), observed
         )
         for view, state in zip(self.views, states):
             observe = getattr(view.process, "observed_tokens", None)
@@ -174,8 +175,9 @@ class VariableLengthDiffusion(nn.Module):
                 token_log_probs = torch.where(
                     (committed & valid)[..., None], fixed, token_log_probs
                 )
+        gap_pathway = "training_posterior" if training else "sampling_posterior"
         gap_log_probs = (
-            getattr(self.gap_predictor, pathway)(
+            getattr(self.gap_predictor, gap_pathway)(
                 gap_logits, torch.zeros_like(counts, dtype=torch.long)
             )
             if gap_logits is not None
@@ -189,7 +191,8 @@ class VariableLengthDiffusion(nn.Module):
                 self.algorithm.predictor,
                 observed,
                 self.algorithm.prediction_mean,
-                self.algorithm.prediction_logits,
+                logits_transform,
+                training_pathway=self.algorithm._pathway("training"),
             )
         return SequencePrediction(
             token_log_probs, counts, gap_log_probs, next_feedback, nfe
@@ -249,7 +252,7 @@ class VariableLengthDiffusion(nn.Module):
         compact = edit.apply(clean)
         compact_editable = edit.apply(editable)
         compact_loss = edit.apply(loss_mask)
-        points = self.points(times, training=True)
+        points = self.points(times, training=True, adapt=training)
         states = tuple(
             law.corrupt_training(
                 view, compact, local, sample.birth_times, compact_editable
@@ -301,6 +304,16 @@ class VariableLengthDiffusion(nn.Module):
             )
         if training:
             for view, local in zip(self.views, points):
+                observe_training_loss(
+                    view.time_map,
+                    times,
+                    prediction.tokens,
+                    compact,
+                    per_token,
+                    compact_loss,
+                    step=step,
+                    training=True,
+                )
                 observe_training_loss(
                     view.schedule,
                     local.time,

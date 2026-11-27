@@ -4,14 +4,14 @@ One spherical view held by the algorithm. The network reads -log(keep) with keep
 clamped at 1e-12 from the view's point.
 """
 
-from core.modifiers.hybrid.one_view import OneViewAlgorithm
-from core.modifiers.hybrid.training import HybridDiffusion
-from core.modifiers.hybrid.views import DiffusionView
+from core.algorithms.diffusion import DiffusionAlgorithm
+from core.algorithms.one_view import OneViewAlgorithm
+from core.algorithms.views import DiffusionView
 from core.representations.embedding import EmbeddingRepresentation
 from core.samplers.hybrid_updates import SphericalPosteriorUpdate
 
 
-class SphericalFlowMatching(OneViewAlgorithm, HybridDiffusion):
+class SphericalFlowMatching(OneViewAlgorithm, DiffusionAlgorithm):
     def __init__(
         self,
         model,

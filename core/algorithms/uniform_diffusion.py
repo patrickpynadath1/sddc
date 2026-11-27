@@ -1,28 +1,25 @@
 """Uniform diffusion with normalized plug-in estimates of clean token weights.
 
-One uniform view bound to the configured token network's embedding table, with the
+One uniform view owned by the algorithm over a TokenInput network, with the
 parameterization's plug-in pathway. The network reads -log(keep) (or zero time).
 """
 
-
 from core.algorithms.adaptive import validate_adaptive_feedback
+from core.algorithms.diffusion import DiffusionAlgorithm
 from core.algorithms.discrete import keep_rate_objective
-from core.modifiers.hybrid.one_view import OneViewAlgorithm
-from core.modifiers.hybrid.training import HybridDiffusion
-from core.modifiers.hybrid.views import DiffusionView
+from core.algorithms.one_view import OneViewAlgorithm
+from core.algorithms.views import DiffusionView
 from core.modifiers.self_conditioning.prediction import PredictionCoordinator
 from core.objectives.uniform import UniformDiffusionObjective
 from core.parameterizations.plug_in import PlugInParameterization
 from core.processes.uniform import UniformProcess
-from core.representations.noisy_inputs import TokenRepresentation
+from core.representations.tokens import TokenRepresentation
 from core.samplers.hybrid_updates import DiscretePosteriorUpdate
 
 
-class UniformDiffusion(OneViewAlgorithm, HybridDiffusion):
+class UniformDiffusion(OneViewAlgorithm, DiffusionAlgorithm):
     prediction_pathway = "plugin"
     prediction_kind = "plug_in"
-    # The token view's input map; Duo swaps in one that also embeds soft states.
-    representation_type = TokenRepresentation
 
     def __init__(
         self,
@@ -58,15 +55,20 @@ class UniformDiffusion(OneViewAlgorithm, HybridDiffusion):
             raise ValueError(
                 "uniform model, process and objective vocabulary sizes must agree"
             )
-        table = model.token_table
-        representation = self.representation_type(*table.shape, embedding=table)
-        view = DiffusionView(process, schedule, representation, DiscretePosteriorUpdate())
+        view = DiffusionView(
+            process, schedule, TokenRepresentation(model.vocab_size), DiscretePosteriorUpdate()
+        )
         model.time.coordinate = "negative_log_keep" if time_conditioning else "zero"
         if time_conditioning:
             model.time.epsilon = None
-        network = model.bind_views([view], fp32_clean_embedding=True)
         super().__init__(
-            network, predictor, time_sampler, objective, length=length, prediction=prediction
+            model,
+            predictor,
+            time_sampler,
+            objective,
+            length=length,
+            prediction=prediction,
+            views=[view],
         )
         self.time_conditioning = time_conditioning
 

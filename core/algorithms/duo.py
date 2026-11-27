@@ -2,40 +2,20 @@
 
 Outside the curriculum (after ``end_step``, or when not training) DUO is the
 plain uniform recipe. Inside it, the network reads a softened Gaussian
-relaxation of the one-hot tokens instead of a uniform-corrupted token state.
+relaxation of the one-hot tokens directly through ``TokenInput`` (whose
+``EmbeddingLayer`` computes the FP32 softmax expectation on 3D scores).
 """
 
-from torch.nn import functional as F
-
-from .uniform_diffusion import UniformDiffusion
-from .adaptive import observe_training_loss
-from .training_loss import reduce_token_loss
-from core.modifiers.hybrid.views import ViewPoint
+from core.algorithms.adaptive import observe_training_loss
+from core.algorithms.training_loss import reduce_token_loss
+from core.algorithms.uniform_diffusion import UniformDiffusion
+from core.algorithms.views import ViewPoint
 from core.processes.gaussian import GaussianProcess
-from core.representations.noisy_inputs import TokenRepresentation
 from core.representations.one_hot import OneHotRepresentation
 from core.time_sampling.base import ensure_time_draw
 
 
-class SoftTokenRepresentation(TokenRepresentation):
-    """Token ids, or [B, L, V] scores embedded as their softmax expectation.
-
-    The scores branch is the DiT ``EmbeddingLayer``'s soft input: softmax and
-    the expected embedding in FP32, returned in the scores' dtype.
-    """
-
-    def to_model_embedding(self, state, point):
-        if state.ndim == 2:
-            return super().to_model_embedding(state, point)
-        if state.ndim != 3:
-            raise ValueError("soft token states must be [batch, length, vocab]")
-        expected = F.softmax(state, dim=-1).float() @ self._table().float()
-        return expected.to(state.dtype) * self.scale
-
-
 class Duo(UniformDiffusion):
-    representation_type = SoftTokenRepresentation
-
     def __init__(
         self,
         *args,
@@ -102,8 +82,8 @@ class Duo(UniformDiffusion):
             noise.sigma,
             corruption_mask,
         )
-        # The view's soft-input embedding applies softmax to these scaled
-        # scores; the plug-in predictor separately normalizes output logits.
+        # TokenInput's EmbeddingLayer applies softmax to these scaled scores;
+        # the plug-in predictor separately normalizes output logits.
         relaxed = relaxed * self.curriculum.inverse_temperature(step)
         # Time conditioning and the objective use the calibrated keep rate.
         calibrated = (ViewPoint(local.time, (noise.keep, noise.derivative)),)

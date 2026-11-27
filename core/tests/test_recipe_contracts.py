@@ -152,3 +152,23 @@ def test_sampler_steps_for_nfe_respects_call_budgets():
     assert simplex_guided.steps_for_nfe(5) == 2  # 2 * 2 = 4 <= 5
     with pytest.raises(ValueError):
         simplex_guided.steps_for_nfe(1)
+
+
+def test_core_algorithms_have_no_circular_hybrid_modifier_imports_or_bind_views():
+    from core.models.modular import ModularDiT
+
+    assert not hasattr(ModularDiT, "bind_views")
+    algo_dir = ROOT / "core" / "algorithms"
+    for path in sorted(algo_dir.glob("*.py")):
+        text = path.read_text()
+        assert "core.modifiers.hybrid" not in text, f"circular import in {path.name}"
+    diffusion_src = (algo_dir / "diffusion.py").read_text()
+    for banned in (
+        "corrected_logits",
+        "training_coefficients",
+        "observe_terms",
+        "selected_gradients",
+        "fixed_feedback",
+        "own_views",
+    ):
+        assert banned not in diffusion_src, f"legacy hook {banned!r} still in diffusion.py"

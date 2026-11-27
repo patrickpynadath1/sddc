@@ -5,16 +5,16 @@ time with no input preconditioning; self-conditioning feeds back the expected
 codebook vector.
 """
 
-from core.modifiers.hybrid.one_view import OneViewAlgorithm
-from core.modifiers.hybrid.training import HybridDiffusion, detach_rows
-from core.modifiers.hybrid.views import DiffusionView
+from core.algorithms.diffusion import DiffusionAlgorithm, detach_rows
+from core.algorithms.one_view import OneViewAlgorithm
+from core.algorithms.views import DiffusionView
 from core.samplers.hybrid_updates import BlurringPosteriorUpdate
 
-# HybridDiffusion's per-call overrides; blurring never supported them.
+# DiffusionAlgorithm's per-call overrides; blurring never supported them.
 _UNSUPPORTED_LOSS_OPTIONS = ("time_sampler", "objective", "pure_noise")
 
 
-class BlurringDiffusion(OneViewAlgorithm, HybridDiffusion):
+class BlurringDiffusion(OneViewAlgorithm, DiffusionAlgorithm):
     def __init__(
         self,
         model,
