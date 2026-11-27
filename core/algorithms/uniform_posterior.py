@@ -55,7 +55,8 @@ class PosteriorUniformDiffusion(OneViewAlgorithm, HybridDiffusion):
         table = model.token_table
         representation = TokenRepresentation(*table.shape, embedding=table)
         view = DiffusionView(process, schedule, representation, DiscretePosteriorUpdate())
-        model.time.coordinate = "negative_log_keep_exact"
+        model.time.coordinate = "negative_log_keep"
+        model.time.epsilon = None
         network = model.bind_views([view])
         super().__init__(
             network,

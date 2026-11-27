@@ -18,9 +18,6 @@ from core.training.strategies import build_strategy
 def run(config):
     # Saved run configs naming a removed family class are rebuilt from its preset.
     config = migrate_legacy_config(config)
-    # Default also applies to queued configs created before compilation existed.
-    if "compile" not in config:
-        config.compile = True
     L.seed_everything(config.seed, workers=True)
     output = Path(config.output_dir).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -32,20 +29,6 @@ def run(config):
     task = instantiate(config.task)
     data = instantiate(config.datamodule, task=task)
     module = TrainingModule(config)
-    # Explicit backbone compilation already covers its transformer blocks.
-    backbone_compiled = OmegaConf.select(
-        config, "training.performance.compile.enabled", default=False
-    )
-    if config.compile and not backbone_compiled:
-        from core.models.layers import DDiTBlock
-
-        blocks = [block for block in module.modules() if isinstance(block, DDiTBlock)]
-        for block in blocks:
-            # In-place compilation preserves parameter names and checkpoint keys.
-            block.compile(dynamic=False)
-        logging.getLogger(__name__).info(
-            "torch.compile enabled for %d transformer blocks", len(blocks)
-        )
     if config.mode == "train":
         callbacks = [
             ModelCheckpoint(

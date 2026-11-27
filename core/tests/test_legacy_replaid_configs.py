@@ -181,8 +181,8 @@ def test_legacy_hybrid_checkpoint_loads_into_the_rebuilt_module(tmp_path):
     assert load_weights(target, str(path)) == 7  # strict load, recipe check passes
     for (name, expected), actual in zip(source.algorithm.named_parameters(), target.algorithm.parameters()):
         torch.testing.assert_close(actual, expected, msg=name)
-    for name, shadow in zip(names, target.ema.shadow_params):
-        torch.testing.assert_close(shadow, shadows[name], msg=name)
+    for name in names:
+        torch.testing.assert_close(target.ema.shadow_params[name], shadows[name], msg=name)
 
 
 def test_saved_config_dict_migration_is_idempotent():

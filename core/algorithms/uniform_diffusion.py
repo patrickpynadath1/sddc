@@ -61,7 +61,9 @@ class UniformDiffusion(OneViewAlgorithm, HybridDiffusion):
         table = model.token_table
         representation = self.representation_type(*table.shape, embedding=table)
         view = DiffusionView(process, schedule, representation, DiscretePosteriorUpdate())
-        model.time.coordinate = "negative_log_keep_exact" if time_conditioning else "zero"
+        model.time.coordinate = "negative_log_keep" if time_conditioning else "zero"
+        if time_conditioning:
+            model.time.epsilon = None
         network = model.bind_views([view], fp32_clean_embedding=True)
         super().__init__(
             network, predictor, time_sampler, objective, length=length, prediction=prediction

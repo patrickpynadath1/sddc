@@ -224,10 +224,16 @@ def migrate_replaid_hybrid_checkpoint(checkpoint, module):
     checkpoint["state_dict"] = migrate_replaid_hybrid_state_dict(checkpoint["state_dict"])
     ema = checkpoint.get("ema")
     if ema is not None:
-        if len(ema["shadow_params"]) != len(old):
-            raise ValueError("EMA state does not match this REPLAiD hybrid")
-        shadow = dict(zip(old, ema["shadow_params"]))
-        checkpoint["ema"] = {**ema, "shadow_params": [shadow[name] for name in names]}
+        if isinstance(ema["shadow_params"], dict):
+            shadow = ema["shadow_params"]
+        else:
+            if len(ema["shadow_params"]) != len(old):
+                raise ValueError("EMA state does not match this REPLAiD hybrid")
+            shadow = dict(zip(old, ema["shadow_params"]))
+        checkpoint["ema"] = {
+            **ema,
+            "shadow_params": {name: shadow[name] for name in names},
+        }
     if checkpoint.get("optimizer_states"):
         ids = {id(parameter): name for name, parameter in algorithm.named_parameters()}
         groups = list(module.optimizer_parameters(module.config.optimizer))

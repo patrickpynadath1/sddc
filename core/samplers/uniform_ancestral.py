@@ -1,12 +1,14 @@
 """Ancestral uniform sampling with matched plug-in or posterior transitions."""
 
 import torch
-from .discrete import DiscreteSampler
+
+from core.parameterizations.constraints import UnconstrainedPosterior
 from core.parameterizations.plug_in import PlugInParameterization
+from core.parameterizations.posterior import PosteriorParameterization
 from core.processes.uniform import UniformProcess
 from core.processes.uniform_posterior import PosteriorUniformProcess
-from core.parameterizations.posterior import PosteriorParameterization
-from core.parameterizations.constraints import UnconstrainedPosterior
+from .composed import ComposedSampler
+from .policies import ReverseTransition, TokenSelection
 from . import requirements
 
 
@@ -51,74 +53,38 @@ def initialize_uniform(algo, prompt_tokens, prompt_mask):
     return torch.where(prompt_mask.bool(), prompt_tokens, state)
 
 
-class UniformAncestralUpdate:
-    prediction_feedback = True
-
-    def __init__(
-        self, steps=1024, epsilon=1e-3, final_denoise="ancestral", use_float64=True
-    ):
-        if not isinstance(steps, int) or steps <= 0 or not 0 < epsilon < 1:
-            raise ValueError("positive steps and epsilon in (0,1) required")
-        if final_denoise not in {"ancestral", "greedy", "none"}:
-            raise ValueError("invalid final_denoise")
-        self.steps, self.epsilon, self.final_denoise = steps, epsilon, final_denoise
-        self.use_float64 = use_float64
-
-    def _probabilities(self, prediction):
-        return (prediction.double() if self.use_float64 else prediction.float()).exp()
-
-    def initialize(self, algo, prompt_tokens, prompt_mask):
-        return initialize_uniform(algo, prompt_tokens, prompt_mask)
-
-    def update(self, algo, state, time, next_time, prompt_tokens, prompt_mask):
-        keep, _ = algo.schedule(time.expand(len(state)))
-        next_keep, _ = algo.schedule(next_time.expand(len(state)))
-        prediction = algo.sampling_prediction(state, keep)
-        state = algo.process.reverse(
-            state, self._probabilities(prediction), keep, next_keep
-        )
-        return torch.where(prompt_mask.bool(), prompt_tokens, state), 1
-
-    def finalize(self, algo, state, time, prompt_tokens, prompt_mask):
-        if self.final_denoise == "none":
-            return state, 0
-        keep, _ = algo.schedule(time.expand(len(state)))
-        if self.final_denoise == "greedy":
-            state = algo.greedy_prediction(state, keep).argmax(-1)
-        else:
-            prediction = algo.sampling_prediction(state, keep)
-            state = algo.process.reverse(
-                state, self._probabilities(prediction), keep, torch.ones_like(keep)
-            )
-        return torch.where(prompt_mask.bool(), prompt_tokens, state), 1
-
-
-class UniformAncestralSampler(DiscreteSampler):
+class UniformAncestralSampler:
     def __init__(
         self,
         steps=1024,
         epsilon=1e-3,
         final_denoise="ancestral",
         use_float64=True,
-        *,
-        update_rule=None,
-        time_grid=None,
     ):
-        self._custom = update_rule is not None or time_grid is not None
-        rule = update_rule or UniformAncestralUpdate(
-            steps, epsilon, final_denoise, use_float64
-        )
-        super().__init__(rule, steps, epsilon, time_grid)
+        if not isinstance(steps, int) or isinstance(steps, bool) or steps <= 0 or not 0 < epsilon < 1:
+            raise ValueError("positive steps and epsilon in (0,1) required")
+        if final_denoise not in {"ancestral", "greedy"}:
+            raise ValueError("final_denoise must be ancestral or greedy")
+        self.steps, self.epsilon = steps, epsilon
         self.final_denoise, self.use_float64 = final_denoise, use_float64
 
     def composed(self):
-        """The shared-loop preset that is bit-identical to this sampler."""
-        return self._composed("float64" if self.use_float64 else "float32")
+        """The shared-loop preset backing this sampler."""
+        ancestral = self.final_denoise == "ancestral"
+        return ComposedSampler(
+            self.steps,
+            self.epsilon,
+            tokens=TokenSelection("posterior"),
+            transition=ReverseTransition(),
+            final_denoise="reverse" if ancestral else "greedy",
+            final_prediction="sampling" if ancestral else "greedy",
+            precision="float64" if self.use_float64 else "float32",
+        )
+
+    def steps_for_nfe(self, nfe):
+        return self.composed().steps_for_nfe(nfe)
 
     def sample(self, algo, prompt_tokens, prompt_mask):
         validate_uniform_recipe(algo)
-        # Posterior uniform diffusion runs on the hybrid (view) path.
-        if hasattr(algo, "views"):
-            return self.composed().sample(algo, prompt_tokens, prompt_mask)
-        requirements.process_method(algo, "reverse", "uniform ancestral sampling", "uniform")
-        return super().sample(algo, prompt_tokens, prompt_mask)
+        requirements.views(algo, "uniform ancestral sampling")
+        return self.composed().sample(algo, prompt_tokens, prompt_mask)

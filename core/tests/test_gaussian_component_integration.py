@@ -66,11 +66,9 @@ def test_composed_components_optimizer_ema_and_checkpoint(tmp_path):
     optimizer.step()
     module.ema.update(algorithm.parameters())
     assert any(not torch.equal(before[name], p) for name, p in learned.items())
-    for parameter, shadow in zip(
-        (p for p in algorithm.parameters() if p.requires_grad), module.ema.shadow_params
-    ):
-        if id(parameter) in {id(p) for p in learned.values()}:
-            assert torch.isfinite(shadow).all()
+    for name, parameter in algorithm.named_parameters():
+        if parameter.requires_grad and id(parameter) in {id(p) for p in learned.values()}:
+            assert torch.isfinite(module.ema.shadow_params[name]).all()
     checkpoint = {
         "state_dict": module.state_dict(),
         "optimizer": optimizer.state_dict(),

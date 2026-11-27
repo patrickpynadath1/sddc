@@ -172,3 +172,58 @@ def test_ddp_partition_workaround_keeps_model_compilation(monkeypatch):
     configure_performance(module)
     assert dynamo_config.optimize_ddp is False
     assert len(calls) == 1 and calls[0]['backend'] == 'inductor'
+
+
+def test_encoder_decoder_compilation_does_not_double_compile_inner_backbone(monkeypatch):
+    from types import SimpleNamespace
+    from core.modifiers.encoder_decoder import EncoderDecoderModel
+    from core.training.performance import configure_performance
+    from core.tests import networks
+
+    inner = networks.token(5, 16, 8, 1, 2, adaLN=True)
+    wrapper = EncoderDecoderModel(inner, encoder_layers=1)
+    inner_compiled = []
+    monkeypatch.setattr(inner, "compile", lambda **kwargs: inner_compiled.append(kwargs))
+    compiled_fns = []
+    monkeypatch.setattr(
+        torch, "compile", lambda fn, **kwargs: (compiled_fns.append(fn), fn)[1]
+    )
+    module = SimpleNamespace(
+        algorithm=wrapper,
+        config=SimpleNamespace(
+            training={
+                "performance": {
+                    "compile": {"enabled": True, "backend": "aot_eager"}
+                }
+            }
+        ),
+    )
+    configure_performance(module)
+    assert inner_compiled == []
+    assert len(compiled_fns) == 1
+
+
+def test_token_feedback_and_depth_mixing_support_activation_checkpointing():
+    from core.models.depth_mixing.execution import DepthMixingBlocks
+    from core.models.depth_mixing.mudd import MUDDDepthMixer
+    from core.modifiers.token_feedback.model import TokenFeedbackBlocks
+    from core.tests import networks
+
+    model_tf = networks.token(8, 16, 8, 2, 2, adaLN=True)
+    model_tf.block_execution = TokenFeedbackBlocks(
+        model_tf.blocks[0], depth=0, hidden_size=16, activation_checkpointing=True
+    )
+    hidden = torch.randn(2, 4, 16, requires_grad=True)
+    cond = torch.randn(2, 8)
+    out = model_tf.forward_hidden(hidden, cond, return_features=True)
+    (out.logits.sum() + out.auxiliary_logits.sum()).backward()
+    assert hidden.grad is not None and torch.isfinite(hidden.grad).all()
+
+    model_dm = networks.token(8, 16, 8, 2, 2, adaLN=True)
+    model_dm.block_execution = DepthMixingBlocks(
+        16, 2, MUDDDepthMixer, history="states", activation_checkpointing=True
+    )
+    hidden2 = torch.randn(2, 4, 16, requires_grad=True)
+    out2 = model_dm.forward_hidden(hidden2, cond)
+    out2.sum().backward()
+    assert hidden2.grad is not None and torch.isfinite(hidden2.grad).all()

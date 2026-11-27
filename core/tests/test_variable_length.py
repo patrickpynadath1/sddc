@@ -255,7 +255,7 @@ def test_named_policies_survive_reversed_view_order():
     inner.model = networks.token(5, 16, 8, 1, 4, views=list(reversed(inner.views)))
     policies = {
         "GaussianProcess": ForwardInsertion("mean"),
-        "CANDIMaskingProcess": MaskInsertion(),
+        "AbsorbingProcess": MaskInsertion(),
     }
     algo = VariableLengthDiffusion(inner, 5, policies)
     assert isinstance(algo.insertion[0], ForwardInsertion)

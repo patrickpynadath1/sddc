@@ -1,8 +1,10 @@
 """Opt-in execution optimizations which preserve model/checkpoint parameter names."""
 
 from core.models.components import DiffusionBlocks
+from core.models.depth_mixing.execution import DepthMixingBlocks
 from core.modifiers.encoder_decoder import EncoderDecoderModel
 from core.modifiers.block_diffusion.model import BlockDiffusionModel
+from core.modifiers.token_feedback.model import TokenFeedbackBlocks
 from core.models.modular import ModularDiT
 from core.objectives.uniform import UniformDiffusionObjective
 import torch
@@ -31,10 +33,18 @@ def configure_performance(module):
         blocks = [
             m
             for m in module.algorithm.modules()
-            if isinstance(m, (DiffusionBlocks, EncoderDecoderModel))
+            if isinstance(
+                m,
+                (
+                    DiffusionBlocks,
+                    EncoderDecoderModel,
+                    TokenFeedbackBlocks,
+                    DepthMixingBlocks,
+                ),
+            )
         ]
         if not blocks:
-            raise ValueError("activation checkpointing requires DiffusionBlocks")
+            raise ValueError("activation checkpointing requires supported block execution")
         for block in blocks:
             block.activation_checkpointing = True
     compilation = settings.get("compile", {})
@@ -51,12 +61,20 @@ def configure_performance(module):
             dynamo_config.optimize_ddp = optimize_ddp
         # Compile the backbone in place: replacing it with OptimizedModule would
         # introduce _orig_mod in checkpoints and optimizer parameter patterns.
+        # Exclude inner backbones wrapped by EncoderDecoderModel so they are not
+        # double-compiled alongside forward_uncached.
+        wrapped_by_ed = {
+            id(m.model)
+            for m in module.algorithm.modules()
+            if isinstance(m, EncoderDecoderModel)
+        }
         models = [
             m
             for m in module.algorithm.modules()
             if hasattr(m, "block_execution")
             # Context managers, layouts, and mutable caches stay outside graphs.
             and not isinstance(m, BlockDiffusionModel)
+            and id(m) not in wrapped_by_ed
         ]
         if not models:
             raise ValueError("backbone compilation requires a transformer backbone")

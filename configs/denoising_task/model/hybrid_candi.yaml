@@ -29,7 +29,7 @@ views:
     _target_: core.samplers.hybrid_updates.DiscretePosteriorUpdate
   name: masking
   process:
-    _target_: core.processes.candi_masking.CANDIMaskingProcess
+    _target_: core.processes.absorbing.AbsorbingProcess
     mask_index: ${token_space.mask_index}
   schedule:
     _target_: core.noise_schedules.log_linear.LogLinear

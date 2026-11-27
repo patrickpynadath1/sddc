@@ -96,9 +96,10 @@ def load_candi_training_module(module, checkpoint):
         module.ema.load_state_dict({
             "decay": checkpoint["ema"]["decay"],
             "num_updates": checkpoint["ema"]["num_updates"],
-            "shadow_params": [
-                mapped[name] for name, parameter in algorithm.named_parameters()
+            "shadow_params": {
+                name: mapped[name]
+                for name, parameter in algorithm.named_parameters()
                 if parameter.requires_grad
-            ],
+            },
         })
     return int(checkpoint.get("global_step", 0))

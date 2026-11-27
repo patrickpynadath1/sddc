@@ -12,11 +12,12 @@ class DepthMixingBlocks(nn.Module):
     branch updates, followed by a final learned GRN readout.
     """
 
-    def __init__(self, dim, n_blocks, mixer, history="states"):
+    def __init__(self, dim, n_blocks, mixer, history="states", activation_checkpointing=False):
         super().__init__()
         if history not in {"states", "contributions"}:
             raise ValueError("history must be states or contributions")
         self.history = history
+        self.activation_checkpointing = bool(activation_checkpointing)
         start = 2 if history == "states" else 1
         self.mixers = nn.ModuleList(
             mixer(dim=dim, num_sources=s) for s in range(start, n_blocks + 2)
@@ -41,9 +42,28 @@ class DepthMixingBlocks(nn.Module):
         for block, mixer in zip(blocks, self.mixers):
             if self.history == "contributions":
                 streams = mixer(torch.stack(history, dim=2))
-            hidden, contribution = block.forward_streams(
-                streams, rotary, condition, attention_mask
-            )
+            if self.activation_checkpointing and torch.is_grad_enabled():
+                from contextlib import nullcontext
+                from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
+
+                context = (
+                    nullcontext()
+                    if torch.compiler.is_compiling()
+                    else set_checkpoint_early_stop(False)
+                )
+                with context:
+                    hidden, contribution = checkpoint(
+                        block.forward_streams,
+                        streams,
+                        rotary,
+                        condition,
+                        attention_mask,
+                        use_reentrant=False,
+                    )
+            else:
+                hidden, contribution = block.forward_streams(
+                    streams, rotary, condition, attention_mask
+                )
             history.append(contribution if self.history == "contributions" else hidden)
             if self.history == "states":
                 streams = mixer(torch.stack(history, dim=2))

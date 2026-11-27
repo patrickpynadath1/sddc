@@ -5,7 +5,7 @@ import pytest
 import torch
 from torch import nn
 
-from core.algorithms.training_loss import finish_training_loss
+from core.algorithms.training_loss import reduce_token_loss
 from core.modifiers.token_feedback import TokenFeedback
 from core.sweeps.configuration import compose
 
@@ -25,22 +25,13 @@ def mdlm():
     return instantiate(compose("smoke", ["algorithm.length=7"]).algorithm)
 
 
-def test_finish_reduces_and_observes_only_in_training():
+def test_reduce_token_loss_masks_and_requires_target():
     per_token = torch.tensor([[1.0, 3.0], [5.0, 7.0]])
     mask = torch.tensor([[True, False], [True, True]])
-    sampler = RecordingSampler()
-    common = dict(tokens=None, prediction=None, step=0, time_sampler=sampler)
-    result = finish_training_loss(
-        per_token, mask, training=False, sampler_time=torch.ones(2), **common
-    )
+    result = reduce_token_loss(per_token, mask)
     assert result["loss"] == 13 / 3 and result["num_tokens"] == 3
-    assert not sampler.observed
-    finish_training_loss(per_token, mask, training=True, sampler_time=torch.ones(2), **common)
-    assert len(sampler.observed) == 1
     with pytest.raises(ValueError, match="at least one target"):
-        finish_training_loss(
-            per_token, torch.zeros_like(mask), training=True, sampler_time=None, **common
-        )
+        reduce_token_loss(per_token, torch.zeros_like(mask))
 
 
 def test_mdlm_feeds_the_per_call_sampler_not_the_default():

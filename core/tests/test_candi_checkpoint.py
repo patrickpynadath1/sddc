@@ -103,7 +103,7 @@ def test_original_candi_checkpoint_imports_through_the_converter(tmp_path):
         for name, _ in source.algorithm.named_parameters():
             if name.startswith(new):
                 expected[name] = ema[old + name[len(new):]]
-    shadows = dict(zip([n for n, _ in target.algorithm.named_parameters()], target.ema.shadow_params))
+    shadows = target.ema.shadow_params
     assert shadows.keys() == expected.keys()
     assert all(torch.equal(shadows[n], expected[n]) for n in expected)
     assert target.ema.num_updates == 11

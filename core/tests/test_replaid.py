@@ -261,8 +261,14 @@ def test_resume_model_allocation_ema_and_optimizer(tmp_path):
     torch.manual_seed(27)
     right = resumed.algorithm.loss(tokens, mask, training=True)["loss"]
     torch.testing.assert_close(left, right, rtol=0, atol=0)
-    for a, b in zip(module.ema.shadow_params, resumed.ema.shadow_params):
-        torch.testing.assert_close(a, b, rtol=0, atol=0)
+    assert module.ema.shadow_params.keys() == resumed.ema.shadow_params.keys()
+    for name in module.ema.shadow_params:
+        torch.testing.assert_close(
+            module.ema.shadow_params[name],
+            resumed.ema.shadow_params[name],
+            rtol=0,
+            atol=0,
+        )
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
@@ -295,14 +301,14 @@ def test_optimizer_lifecycle_representation_projection_precedes_ema(monkeypatch)
     )
     module.optimizer_step()
     torch.testing.assert_close(table.norm(dim=-1), torch.ones(len(table)))
-    index = next(
-        index
-        for index, parameter in enumerate(module.algorithm.parameters())
+    name = next(
+        name
+        for name, parameter in module.algorithm.named_parameters()
         if parameter is table
     )
     # First EMA update uses min(.9999, 2/11), after representation projection.
     torch.testing.assert_close(
-        module.ema.shadow_params[index], (2 / 11) * original + (9 / 11) * table.detach()
+        module.ema.shadow_params[name], (2 / 11) * original + (9 / 11) * table.detach()
     )
 
 

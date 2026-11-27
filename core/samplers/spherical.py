@@ -2,27 +2,10 @@
 
 import torch
 from .loop import FixedGridLoop
-from core.processes.spherical import log_map
+from core.processes.spherical import log_map, posterior_velocity  # noqa: F401
 from core.modifiers.self_conditioning.session import prediction_session
 from .view_calls import predict
 from . import requirements
-
-
-def posterior_velocity(state, embeddings, probabilities, mode="exact", eps=1e-6):
-    if mode == "sample":
-        indices = torch.multinomial(
-            probabilities.reshape(-1, probabilities.shape[-1]), 1
-        ).reshape(probabilities.shape[:-1])
-        return log_map(state, embeddings[indices], eps)
-    if mode != "exact":
-        raise ValueError("velocity must be exact or sample")
-    with torch.autocast(state.device.type, enabled=False):
-        cosine = torch.einsum("bld,vd->blv", state, embeddings).clamp(-1, 1)
-        angle = torch.acos(cosine.clamp(-1 + eps, 1 - eps))
-        scaled = probabilities * angle / angle.sin().clamp_min(eps)
-        return torch.einsum("blv,vd->bld", scaled, embeddings) - state * (
-            scaled * cosine
-        ).sum(-1, keepdim=True)
 
 
 class SphericalFlowSampler:

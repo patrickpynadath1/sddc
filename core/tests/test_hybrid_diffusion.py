@@ -18,7 +18,7 @@ from core.noise_schedules.linear_interpolation import LinearInterpolationSchedul
 from core.noise_schedules.log_linear import LogLinear
 from core.objectives.cross_entropy import CrossEntropy
 from core.parameterizations.posterior import PosteriorParameterization
-from core.processes.candi_masking import CANDIMaskingProcess
+from core.processes.absorbing import AbsorbingProcess
 from core.processes.candi_gaussian import CANDIGaussianProcess
 from core.processes.gaussian import GaussianProcess
 from core.representations.one_hot import OneHotRepresentation
@@ -32,7 +32,7 @@ def make_algorithm(
 ):
     vocab, hidden = 5, 16
     discrete = DiffusionView(
-        CANDIMaskingProcess(vocab),
+        AbsorbingProcess(vocab),
         LogLinear(0),
         TokenRepresentation(vocab + 1, hidden, 0.5),
         DiscretePosteriorUpdate(),
@@ -130,7 +130,7 @@ def test_candi_rank_schedule_and_historical_step_formula():
 
 
 def test_candi_training_corruption_is_exact_masking_without_accidental_keeps():
-    process = CANDIMaskingProcess(mask_index=5)
+    process = AbsorbingProcess(mask_index=5)
     tokens = torch.tensor([[0, 1, 2, 3, 4]])
     state = process.corrupt(
         tokens, torch.tensor([0.0]), torch.ones_like(tokens, dtype=torch.bool)

@@ -37,7 +37,6 @@ token_feedback:
   loss_weight: 1.0
   # Stop main-loss gradients through feedback probabilities; auxiliary CE stays attached.
   detach: false
-compile: true
 mode: train
 seed: 1
 output_dir: ${hydra:runtime.output_dir}

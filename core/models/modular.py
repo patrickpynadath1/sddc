@@ -187,19 +187,18 @@ def _keep(point):
     return keep[0] if isinstance(keep, tuple) else keep
 
 
+def _negative_log_keep(time, point, epsilon):
+    del time
+    keep = _keep(point)
+    if epsilon is None:
+        return -keep.clamp_min(torch.finfo(keep.dtype).tiny).log()
+    return -keep.float().clamp_min(epsilon).log()
+
+
 TIME_COORDINATES = {
     "time": lambda time, point, epsilon: time.float(),
     "zero": lambda time, point, epsilon: torch.zeros_like(time.float()),
-    # -log(keep) for keep-rate schedules (keep clamped at 1e-6).
-    "negative_log_keep": lambda time, point, epsilon: -torch.log(
-        _keep(point).float().clamp_min(1e-6)
-    ),
-    # Standalone MDLM's -log(keep): keep clamped at the dtype's smallest normal.
-    "negative_log_keep_exact": lambda time, point, epsilon: -_keep(point).clamp_min(
-        torch.finfo(_keep(point).dtype).tiny
-    ).log(),
-    # Standalone spherical flow matching's -log(keep): keep clamped at 1e-12.
-    "negative_log_keep_floor": lambda time, point, epsilon: -_keep(point).clamp_min(1e-12).log(),
+    "negative_log_keep": _negative_log_keep,
     **{
         name: (
             lambda function: lambda time, point, epsilon: function(
@@ -223,15 +222,14 @@ class TimeConditioning(nn.Module):
             raise ValueError(f"time coordinate must be one of {sorted(TIME_COORDINATES)}")
         if time_source not in {"global", "point"}:
             raise ValueError("time_source must be global or point")
-        if not 0 < epsilon < 1:
+        if epsilon is not None and not 0 < epsilon < 1:
             raise ValueError("time epsilon must be between zero and one")
         self.coordinate, self.adaLN, self.epsilon = coordinate, bool(adaLN), epsilon
         # "point": the first view's local time (in training, after the
         # schedule's training_time map), not the global time.
         self.time_source = time_source
         self.wants_input_projection = bool(input_projection)
-        # Kept even without AdaLN, for identical initialization and checkpoints.
-        self.embedder = TimestepEmbedder(cond_dim)
+        self.embedder = TimestepEmbedder(cond_dim) if self.adaLN else None
         self.input_projection = None
 
     def build_input_projection(self, cond_dim, hidden_size):

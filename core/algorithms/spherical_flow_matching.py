@@ -39,7 +39,8 @@ class SphericalFlowMatching(OneViewAlgorithm, HybridDiffusion):
         if getattr(schedule, "output_kind", None) != "keep_rate":
             raise ValueError("spherical schedule must provide keep coordinates")
         view = DiffusionView(process, schedule, representation, SphericalPosteriorUpdate())
-        model.time.coordinate = "negative_log_keep_floor"
+        model.time.coordinate = "negative_log_keep"
+        model.time.epsilon = 1e-12
         super().__init__(
             model,
             predictor,

@@ -33,7 +33,7 @@ def initialize_weights(module, path):
         if "ema" not in checkpoint:
             raise ValueError("EMA initialization requires saved EMA")
         module.ema.load_state_dict(checkpoint["ema"])
-        module.ema.copy_to(module.algorithm.parameters())
+        module.ema.copy_to(module.algorithm.named_parameters())
 
 
 # Sections whose values change the evaluated mathematics or architecture.
@@ -123,19 +123,12 @@ def load_weights(module, path, *, legacy=False, allow_config_mismatch=False):
                 "not a core checkpoint; use evaluation.legacy=true for an MDLM import"
             )
         checkpoint = migrate_legacy_checkpoint(checkpoint, module)
-        module.load_state_dict(checkpoint["state_dict"], strict=True)
         check_recipe(module, checkpoint, allow_mismatch=allow_config_mismatch)
+        module.load_state_dict(checkpoint["state_dict"], strict=True)
     if module.ema:
         if "ema" not in checkpoint:
             raise ValueError(
                 "checkpoint has no EMA; explicitly disable EMA to use raw weights"
             )
         module.ema.load_state_dict(checkpoint["ema"])
-        parameters = [p for p in module.algorithm.parameters() if p.requires_grad]
-        if any(
-            p.shape != s.shape for p, s in zip(parameters, module.ema.shadow_params)
-        ):
-            raise ValueError(
-                "EMA parameter shapes do not match the configured architecture"
-            )
     return checkpoint.get("global_step", 0)

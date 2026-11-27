@@ -84,7 +84,7 @@ class TrainingModule(L.LightningModule):
         self.algorithm = build_algorithm(self.config)
         self.ema = (
             ExponentialMovingAverage(
-                self.algorithm.parameters(), self.config.training.ema
+                self.algorithm.named_parameters(), self.config.training.ema
             )
             if self.config.training.ema > 0
             else None
@@ -186,14 +186,14 @@ class TrainingModule(L.LightningModule):
         was_training = self.algorithm.training
         if use_ema and self.ema:
             self.ema.move_shadow_params_to_device(self.device)
-            self.ema.store(self.algorithm.parameters())
-            self.ema.copy_to(self.algorithm.parameters())
+            self.ema.store(self.algorithm.named_parameters())
+            self.ema.copy_to(self.algorithm.named_parameters())
         self.algorithm.eval()
         try:
             yield
         finally:
             if use_ema and self.ema:
-                self.ema.restore(self.algorithm.parameters())
+                self.ema.restore(self.algorithm.named_parameters())
             self.algorithm.train(was_training)
 
     def on_validation_epoch_start(self):
@@ -260,7 +260,7 @@ class TrainingModule(L.LightningModule):
             if callable(hook):
                 hook()
         if self.ema:
-            self.ema.update(self.algorithm.parameters())
+            self.ema.update(self.algorithm.named_parameters())
 
     def optimizer_parameters(self, config):
         """Optional parameter-name groups, validated to avoid overlap/typos."""

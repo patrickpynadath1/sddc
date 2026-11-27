@@ -16,11 +16,12 @@ class TokenFeedbackBlocks(nn.Module):
 
     uses_intermediate_feedback = True
 
-    def __init__(self, template, depth, hidden_size, *, detach=False):
+    def __init__(self, template, depth, hidden_size, *, detach=False, activation_checkpointing=False):
         super().__init__()
         self.extractor = deepcopy(template)
         self.depth = int(depth)
         self.detach = bool(detach)
+        self.activation_checkpointing = bool(activation_checkpointing)
         self.conditioning = ConditioningProjection(hidden_size, hidden_size)
         self._capture = ContextVar("token_feedback_capture", default=None)
 
@@ -56,7 +57,26 @@ class TokenFeedbackBlocks(nn.Module):
             )
         auxiliary_logits = None
         for index, block in enumerate(blocks):
-            hidden = block(hidden, rotary, condition, attention_mask)
+            if self.activation_checkpointing and torch.is_grad_enabled():
+                from contextlib import nullcontext
+                from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
+
+                context = (
+                    nullcontext()
+                    if torch.compiler.is_compiling()
+                    else set_checkpoint_early_stop(False)
+                )
+                with context:
+                    hidden = checkpoint(
+                        block,
+                        hidden,
+                        rotary,
+                        condition,
+                        attention_mask,
+                        use_reentrant=False,
+                    )
+            else:
+                hidden = block(hidden, rotary, condition, attention_mask)
             if index == self.depth:
                 extracted = self.extractor(hidden, rotary, condition, attention_mask)
                 auxiliary_logits = project(extracted, condition)

@@ -219,7 +219,7 @@ def load_tables(bundle, use_ema):
     from core.training.module import TrainingModule
 
     config = migrate_legacy_config(OmegaConf.load(Path(bundle) / "config.yaml"))
-    config.compile = False
+    config.training.performance.compile.enabled = False
     module = TrainingModule(config)
     if not use_ema:
         module.ema = None
