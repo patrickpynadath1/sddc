@@ -21,6 +21,7 @@ import sys
 
 from omegaconf import OmegaConf
 
+from core.data.cache import file_sha256
 from core.evaluation.reporting import scalar_metrics
 
 
@@ -144,6 +145,13 @@ def run(config, *, evaluation_entrypoint):
     objectives = options["objectives"]
     # Validate the declarations even when planning without execution.
     pareto_flags([], objectives)
+    group_by = options["group_by"]
+    known_group_fields = set(names) | {"seed", "point_id"} | set(objectives)
+    unknown_group_by = [key for key in group_by if key not in known_group_fields]
+    if unknown_group_by:
+        raise ValueError(
+            f"unknown frontier grouping field(s): {', '.join(unknown_group_by)}"
+        )
     seeds = options["seeds"]
     if not seeds or len(seeds) != len(set(seeds)) or "seed" in names:
         raise ValueError(
@@ -169,7 +177,7 @@ def run(config, *, evaluation_entrypoint):
             signature = {
                 "config": resolved,
                 "checkpoint_size": stat.st_size,
-                "checkpoint_mtime_ns": stat.st_mtime_ns,
+                "checkpoint_sha256": file_sha256(checkpoint),
             }
             digest = hashlib.sha256(
                 json.dumps(signature, sort_keys=True).encode()

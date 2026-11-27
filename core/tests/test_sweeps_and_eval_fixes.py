@@ -171,3 +171,46 @@ def test_tinygsm_collate_does_not_mark_trailing_pad_as_prompt():
     assert batch["loss_mask"].tolist() == [[False, False, True, True, False, False]]
     assert batch["padding_mask"].tolist() == [[False, False, False, False, True, True]]
     assert batch["prompt_mask"].tolist() == [[True, True, False, False, False, False]]
+
+
+def test_checkpoint_fingerprint_uses_content_hash_not_mtime(tmp_path):
+    import os
+    from core.sweeps.protocol import checkpoint_fingerprint, verify_checkpoint
+
+    ckpt = tmp_path / "last.ckpt"
+    ckpt.write_bytes(b"checkpoint-v1")
+    record = {"checkpoint": str(ckpt), "fingerprint": checkpoint_fingerprint(ckpt)}
+    assert "sha256" in record["fingerprint"]
+    # Changing mtime (as S3 sync or rsync does) must NOT invalidate the fingerprint.
+    os.utime(ckpt, (1_700_000_000, 1_700_000_000))
+    verify_checkpoint(record)
+    # Changing content (even with same byte length) MUST fail verification.
+    ckpt.write_bytes(b"checkpoint-v2")
+    with pytest.raises(ValueError, match="changed since it was recorded"):
+        verify_checkpoint(record)
+
+
+def test_frontier_preflight_rejects_unknown_group_by(tmp_path):
+    from omegaconf import OmegaConf
+    from core.sweeps.frontier import run
+    from core.tests.test_mdlm import config
+
+    ckpt = tmp_path / "fake.ckpt"
+    ckpt.write_bytes(b"x")
+    settings = config()
+    settings.mode = "evaluate"
+    settings.evaluation.checkpoint = str(ckpt)
+    settings.output_dir = str(tmp_path / "sweep")
+    OmegaConf.set_struct(settings, False)
+    settings.frontier = OmegaConf.create(
+        {
+            "axes": [{"parameter": "parameterization.temperature", "values": [1.0]}],
+            "seeds": [1],
+            "objectives": {"mean_nfe": "min", "accuracy": "max"},
+            "group_by": ["nonexistent_field"],
+            "resume": True,
+            "dry_run": True,
+        }
+    )
+    with pytest.raises(ValueError, match="unknown frontier grouping field"):
+        run(settings, evaluation_entrypoint=tmp_path / "unused.py")
