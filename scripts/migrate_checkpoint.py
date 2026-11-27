@@ -47,6 +47,7 @@ _FEEDBACK_RE = re.compile(
     r"^(?P<alg>(?:algorithm\.)+)(?P<mod>(?:model\.)+)input\.feedback_table\."
 )
 _OWN_VIEWS_RE = re.compile(r"^(?P<alg>(?:algorithm\.)+)own_views\.(?P<rest>.+)$")
+_TIME_MAP_RE = re.compile(r"^(?P<alg>(?:algorithm\.)+)time_map\.(?P<rest>.+)$")
 _TIME_EMBEDDER_RE = re.compile(
     r"^(?P<alg>(?:algorithm\.)+)(?P<mod>(?:model\.)+)time\.embedder\."
 )
@@ -174,6 +175,22 @@ def _migrate_model_and_algorithm(model_cfg, algorithm_cfg):
         algorithm_cfg["_target_"] = "core.algorithms.diffusion.DiffusionAlgorithm"
         changed = True
 
+    time_map = algorithm_cfg.get("time_map")
+    if (
+        isinstance(time_map, dict)
+        and time_map.get("_target_")
+        == "core.noise_schedules.learned_time_maps.CDCDTimeMap"
+    ):
+        old_ts = algorithm_cfg.get("time_sampler") or {}
+        cdcd_ts = {
+            "_target_": "core.time_sampling.cdcd.CDCDTimeSampler",
+            **{k: v for k, v in time_map.items() if k != "_target_"},
+            "antithetic": old_ts.get("antithetic", True),
+        }
+        algorithm_cfg.pop("time_map")
+        algorithm_cfg["time_sampler"] = cdcd_ts
+        changed = True
+
     if isinstance(model_cfg, dict) and "views" in model_cfg and model_cfg["views"]:
         old_views = model_cfg.pop("views")
         fusion = model_cfg.pop("fusion", None)
@@ -244,6 +261,16 @@ def migrate_config_dict(raw_config):
                 model["input"] = copy.deepcopy(inner_model["input"])
                 model.pop("views", None)
                 model.pop("fusion", None)
+        # Keep top-level time_sampler synchronized if CDCDTimeMap was folded in.
+        alg_ts = algorithm.get("time_sampler")
+        if (
+            isinstance(alg_ts, dict)
+            and alg_ts.get("_target_") == "core.time_sampling.cdcd.CDCDTimeSampler"
+            and isinstance(cfg.get("time_sampler"), dict)
+            and cfg["time_sampler"].get("_target_")
+            != "core.time_sampling.cdcd.CDCDTimeSampler"
+        ):
+            cfg["time_sampler"] = copy.deepcopy(alg_ts)
 
     _rewrite_optimizer_patterns(cfg)
     return cfg
@@ -319,6 +346,10 @@ def rename_state_key(key, migrated_config):
     own = _OWN_VIEWS_RE.match(key)
     if own:
         return f"{own.group('alg')}views.{own.group('rest')}"
+
+    time_map = _TIME_MAP_RE.match(key)
+    if time_map:
+        return f"{time_map.group('alg')}time_sampler.{time_map.group('rest')}"
 
     match = _VIEW_PREFIX_RE.match(key)
     if not match:

@@ -284,6 +284,36 @@ def test_migrate_legacy_own_views_and_replaid_hybrid_keys():
         rename_state_key("algorithm.model.input.views.0.schedule.clock.width_raw", rh_cfg)
         == "algorithm.views.0.schedule.gamma_delta_raw"
     )
+    assert (
+        rename_state_key("algorithm.time_map.ema_logits", rh_cfg)
+        == "algorithm.time_sampler.ema_logits"
+    )
+
+
+def test_migrate_legacy_cdcd_time_map_to_cdcd_time_sampler():
+    legacy_cfg = _legacy_hybrid_config("corruption_factorial")
+    legacy_cfg["algorithm"]["time_map"] = {
+        "_target_": "core.noise_schedules.learned_time_maps.CDCDTimeMap",
+        "adaptive": True,
+        "bins": 100,
+        "min_bin_size": 1e-4,
+        "learning_rate": 1e-3,
+        "momentum": 0.99,
+        "warmup": 1000,
+        "refit_every": 1,
+        "epsilon": 1e-3,
+    }
+    migrated = migrate_config_dict(legacy_cfg)
+    assert "time_map" not in migrated["algorithm"]
+    assert (
+        migrated["algorithm"]["time_sampler"]["_target_"]
+        == "core.time_sampling.cdcd.CDCDTimeSampler"
+    )
+    assert (
+        migrated["time_sampler"]["_target_"]
+        == "core.time_sampling.cdcd.CDCDTimeSampler"
+    )
+    assert migrated["algorithm"]["time_sampler"]["antithetic"] is True
 
 
 def test_migrate_directory_updates_metadata_and_sha256_fingerprint(tmp_path):
