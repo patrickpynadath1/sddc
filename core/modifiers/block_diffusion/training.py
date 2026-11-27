@@ -26,9 +26,11 @@ class BlockDiffusion(nn.Module):
             raise ValueError("clean_loss must be none or autoregressive")
         if clean_loss_weight < 0:
             raise ValueError("clean_loss_weight must be nonnegative")
+        from core.contracts import IncompatibleRecipeError
+
         prediction = getattr(algorithm, "prediction", None)
         if getattr(prediction, "selected_gradients", "all") != "all":
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "block diffusion does not support denoiser-only self-conditioned rows "
                 "(prediction.selected_gradients) or the recipe's optimizer parameter "
                 "groups; use MDLM or GaussianDiffusion"

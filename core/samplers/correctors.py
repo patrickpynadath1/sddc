@@ -19,8 +19,10 @@ class SphericalLangevinCorrector:
         )
 
     def validate(self, views):
+        from core.contracts import IncompatibleRecipeValueError
+
         if not any(self.applies_to(view) for view in views):
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "spherical correction requires a spherical view with a score"
             )
 

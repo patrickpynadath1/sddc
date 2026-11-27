@@ -57,9 +57,11 @@ class SeddAbsorb(OneViewAlgorithm, HybridDiffusion):
         )
 
     def generate(self, sampler, prompt_tokens, prompt_mask):
+        from core.contracts import IncompatibleRecipeError
+
         rule = getattr(sampler, "update_rule", None)
         if getattr(rule, "prediction_pathway", "posterior") != self.prediction_pathway:
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 f"{type(sampler).__name__} requires PosteriorParameterization; "
                 "SEDD log scores need a score sampler (inference/sampler=analytic)"
             )

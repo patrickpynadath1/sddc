@@ -113,15 +113,17 @@ class DiscreteDiffusion(nn.Module):
 
 def validate_discrete_recipe(model, predictor, schedule, prediction):
     """``DiscreteDiffusion``'s constructor checks, for its view-path recipes."""
+    from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
+
     if prediction is None and getattr(model, "conditioning_adapter", None) is not None:
-        raise ValueError(
+        raise IncompatibleRecipeValueError(
             "self-conditioning prediction is not yet integrated for this algorithm"
         )
     validate_adaptive_feedback(schedule, predictor)
     if getattr(schedule, "output_kind", None) != "keep_rate":
-        raise TypeError("discrete diffusion requires a keep-rate noise schedule")
+        raise IncompatibleRecipeError("discrete diffusion requires a keep-rate noise schedule")
     if not model.adaLN:
-        raise ValueError(
+        raise IncompatibleRecipeValueError(
             "this discrete method requires a time-conditioned model (adaLN=true)"
         )
 

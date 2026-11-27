@@ -3,6 +3,7 @@
 import torch
 from torch import nn
 from .discrete import reduce_token_loss
+from core.contracts import IncompatibleRecipeError
 from core.models.causal import CausalDiT
 from core.parameterizations.posterior import PosteriorParameterization
 
@@ -13,7 +14,7 @@ class Autoregressive(nn.Module):
         if not isinstance(model, CausalDiT) or not isinstance(
             predictor, PosteriorParameterization
         ):
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "autoregressive requires a causal model and token posterior"
             )
         self.model, self.predictor, self.objective = model, predictor, objective

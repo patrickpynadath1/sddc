@@ -2,6 +2,7 @@
 
 import math
 import torch
+from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
 from core.processes.absorbing import AbsorbingProcess
 from core.processes.uniform import UniformProcess
 from .entropy_bounded import select_prefix
@@ -105,7 +106,7 @@ class ReverseTransition:
             and commitment == "revise"
             and any(isinstance(v.process, AbsorbingProcess) for v in views)
         ):
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "Revisable EB cannot bypass absorbing posterior constraints"
             )
 
@@ -176,7 +177,9 @@ class ForwardCorruption:
     def validate(self, views, commitment):
         for view in views:
             if not callable(getattr(view.process, "corrupt_state", None)):
-                raise TypeError("each view must expose a forward corrupt_state kernel")
+                raise IncompatibleRecipeError(
+                    "each view must expose a forward corrupt_state kernel"
+                )
 
     def __call__(
         self,
@@ -194,6 +197,9 @@ class ForwardCorruption:
         previous_tokens,
     ):
         clean = torch.where(generated, tokens, prompt_tokens)
-        return view.process.corrupt_state(
-            view.representation.encode(clean), destination.coefficients, generated
-        )
+        encoded = view.representation.encode(clean)
+        if isinstance(view.process, AbsorbingProcess):
+            return view.process.corrupt_state(
+                encoded, destination.coefficients, generated, use_proposal=False
+            )
+        return view.process.corrupt_state(encoded, destination.coefficients, generated)

@@ -12,6 +12,7 @@ import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
+from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
 from core.models.components import DiffusionBlocks
 from core.models.layers import DDiTBlock
 from core.models.prediction import ModelPrediction
@@ -35,15 +36,15 @@ class EncoderDecoderModel(nn.Module):
         if not model.blocks or not all(
             isinstance(block, DDiTBlock) for block in model.blocks
         ):
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "encoder-decoder execution requires DDiTBlock decoder layers"
             )
         if any(not block.positionwise_sublayer for block in model.blocks):
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "encoder-decoder execution requires positionwise MLP sublayers"
             )
         if type(model.block_execution) is not DiffusionBlocks:
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "encoder-decoder execution requires the standard decoder block policy"
             )
         if context_attention is not None and encoder_layers == 0:

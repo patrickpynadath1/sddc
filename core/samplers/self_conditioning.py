@@ -74,11 +74,13 @@ class BootstrapSelfConditioningSampler:
         return getattr(self.sampler, "steps_for_nfe", lambda n: n - 1)(budget)
 
     def sample(self, algo, prompt_tokens, prompt_mask):
+        from core.contracts import IncompatibleRecipeValueError
+
         if not getattr(getattr(algo, "prediction", None), "enabled", False):
-            raise ValueError("bootstrap requires a trained self-conditioning input")
+            raise IncompatibleRecipeValueError("bootstrap requires a trained self-conditioning input")
         # Never wrap the native sampler's own two-pass mode.
         if getattr(self.sampler, "self_conditioning_mode", "previous") == "bootstrap":
-            raise ValueError("nested bootstrap sampling would double-count calls")
+            raise IncompatibleRecipeValueError("nested bootstrap sampling would double-count calls")
         session = BootstrapSession(algo, prompt_tokens, prompt_mask)
         sampler = copy.copy(self.sampler)
         sampler.steps = self.steps

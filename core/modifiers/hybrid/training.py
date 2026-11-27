@@ -372,7 +372,9 @@ class HybridDiffusion(PosteriorDiffusion):
         if sequence_layout is not None and not getattr(
             objective, "supports_sequence_layout", True
         ):
-            raise ValueError(
+            from core.contracts import IncompatibleRecipeValueError
+
+            raise IncompatibleRecipeValueError(
                 f"{type(objective).__name__} does not support block sequence layouts"
             )
         if self.corrupt_all:

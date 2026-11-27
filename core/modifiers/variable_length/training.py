@@ -9,6 +9,7 @@ import torch
 from torch import nn
 
 from core.algorithms.adaptive import observe_training_loss
+from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
 from core.modifiers.hybrid.views import point
 from core.noise_schedules.insertion import PowerInsertionSchedule
 from core.objectives.insertion import InsertionObjective
@@ -39,13 +40,13 @@ class VariableLengthDiffusion(nn.Module):
     ):
         super().__init__()
         if not hasattr(algorithm, "views") or getattr(algorithm.model, "views", None) is None:
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "variable length requires a DiffusionView assembly; use one view for a single process"
             )
         if not 0 < training_epsilon < 0.5:
             raise ValueError("training_epsilon must lie in (0, 0.5)")
         if getattr(algorithm.predictor, "mask_index", None) is not None:
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "use an unconstrained token posterior; observations are enforced per view"
             )
         self.algorithm = algorithm
@@ -55,7 +56,7 @@ class VariableLengthDiffusion(nn.Module):
             and prediction.enabled
             and getattr(prediction, "gradient_mode", "detached") != "detached"
         ):
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "variable-length self-conditioning supports only gradient_mode=detached"
             )
         defaults = [
@@ -79,13 +80,15 @@ class VariableLengthDiffusion(nn.Module):
             if isinstance(view.process, PosteriorUniformProcess) and not isinstance(
                 law, UniformInsertion
             ):
-                raise TypeError("uniform views require noise-born UniformInsertion")
+                raise IncompatibleRecipeError(
+                    "uniform views require noise-born UniformInsertion"
+                )
             # An absorbing view needs the explicit coupled birth law, not the
             # generic independent forward kernel (which can reveal at birth).
             if callable(getattr(view.process, "observed_tokens", None)) and isinstance(
                 law, ForwardInsertion
             ):
-                raise TypeError("absorbing views require MaskInsertion")
+                raise IncompatibleRecipeError("absorbing views require MaskInsertion")
         hidden = self.model.blocks[0].attn_qkv.in_features
         if not predict_gap_tokens and any(
             getattr(law, "requires_clean_posterior", True) for law in self.insertion
@@ -339,7 +342,7 @@ class VariableLengthDiffusion(nn.Module):
     @torch.no_grad()
     def generate(self, sampler, prompt_tokens, prompt_mask):
         if not getattr(sampler, "supports_variable_length", False):
-            raise TypeError("variable length requires a structural sampler")
+            raise IncompatibleRecipeError("variable length requires a structural sampler")
         was_training = self.training
         self.eval()
         try:

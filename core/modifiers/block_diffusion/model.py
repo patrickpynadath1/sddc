@@ -23,15 +23,17 @@ def view_stream_inputs(model, states, points, time, self_condition, clean, clean
 class BlockDiffusionModel(nn.Module):
     def __init__(self, model, block_size, clean_encoder=None, x0_causal=True):
         super().__init__()
+        from core.contracts import IncompatibleRecipeError
+
         input_model = model.model if isinstance(model, EncoderDecoderModel) else model
         if not isinstance(input_model, ModularDiT):
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "block diffusion requires a model with fused-stream hidden interfaces"
             )
         if input_model.views is None and input_model.time.coordinate.startswith("negative_log_keep"):
             # The clean prefix of a single-state network runs on a Gaussian path
             # (time 0, sigma 0, alpha 1), where a keep-rate coordinate is undefined.
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "block diffusion needs a network whose clean prefix has a time coordinate; "
                 f"{input_model.time.coordinate} reads a keep rate"
             )

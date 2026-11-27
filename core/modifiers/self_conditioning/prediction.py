@@ -79,9 +79,11 @@ class PredictionCoordinator:
         )
 
     def validate(self, model, predictor, training_pathway="training_posterior"):
+        from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
+
         architectural = getattr(model, "conditioning_adapter", None) is not None
         if self.enabled != architectural:
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "prediction policy and model must enable self-conditioning together"
             )
         if (
@@ -92,7 +94,7 @@ class PredictionCoordinator:
                 and callable(getattr(predictor, "probabilities", None))
             )
         ):
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 f"self-conditioning source={self.source!r} requires clean-token probabilities; "
                 f"{type(predictor).__name__} does not expose {training_pathway} and probabilities. "
                 "Use source=hidden where hidden-state conditioning is integrated, or provide an explicit clean-token probability conversion."

@@ -5,8 +5,10 @@ from core.samplers.utils import sample_categorical
 
 
 class AbsorbingProcess:
-    def corrupt_state(self, clean, coefficients, corruption_mask):
-        return self.corrupt(clean, coefficients[0], corruption_mask)
+    def corrupt_state(self, clean, coefficients, corruption_mask, *, use_proposal=True):
+        return self.corrupt(
+            clean, coefficients[0], corruption_mask, use_proposal=use_proposal
+        )
 
     def prior_state(self, clean, coefficients):
         return self.prior(clean.shape, clean.device)
@@ -26,8 +28,8 @@ class AbsorbingProcess:
             state = torch.where(prompt_mask.bool(), prompt_tokens, state)
         return state
 
-    def corrupt(self, clean, keep_rate, corruption_mask):
-        if self.proposal is not None:
+    def corrupt(self, clean, keep_rate, corruption_mask, *, use_proposal=True):
+        if use_proposal and self.proposal is not None:
             moves = self.proposal(corruption_mask.bool(), 1 - keep_rate)
             return torch.where(moves, self.mask_index, clean)
         moves = torch.rand(clean.shape, device=clean.device) < 1 - keep_rate[:, None]

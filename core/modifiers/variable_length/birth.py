@@ -8,6 +8,7 @@ when several positions are inserted into the same gap.
 
 import torch
 from torch import nn
+from core.contracts import IncompatibleRecipeError
 from core.modifiers.hybrid.views import point
 
 
@@ -26,9 +27,11 @@ class ForwardInsertion(nn.Module):
         if self.estimate == "mean" and not callable(
             getattr(view.representation, "posterior_mean", None)
         ):
-            raise TypeError("mean insertion requires representation.posterior_mean")
+            raise IncompatibleRecipeError(
+                "mean insertion requires representation.posterior_mean"
+            )
         if hasattr(view.schedule, "for_layout"):
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "sequence-coupled corruption needs a layout-aware insertion law"
             )
 
@@ -65,9 +68,9 @@ class MaskInsertion(nn.Module):
         if not hasattr(view.process, "mask_index") or not callable(
             getattr(view.process, "observed_tokens", None)
         ):
-            raise TypeError("MaskInsertion requires an absorbing process")
+            raise IncompatibleRecipeError("MaskInsertion requires an absorbing process")
         if hasattr(view.schedule, "for_layout"):
-            raise TypeError("MaskInsertion requires a token-local schedule")
+            raise IncompatibleRecipeError("MaskInsertion requires a token-local schedule")
 
     def initialize(self, view, posterior, local_point):
         self.validate(view)
@@ -110,9 +113,13 @@ class UniformInsertion(nn.Module):
         from core.processes.uniform_posterior import PosteriorUniformProcess
 
         if not isinstance(view.process, PosteriorUniformProcess):
-            raise TypeError("UniformInsertion requires PosteriorUniformProcess")
+            raise IncompatibleRecipeError(
+                "UniformInsertion requires PosteriorUniformProcess"
+            )
         if hasattr(view.schedule, "for_layout"):
-            raise TypeError("UniformInsertion requires a token-local schedule")
+            raise IncompatibleRecipeError(
+                "UniformInsertion requires a token-local schedule"
+            )
 
     def initialize(self, view, posterior, local_point):
         self.validate(view)

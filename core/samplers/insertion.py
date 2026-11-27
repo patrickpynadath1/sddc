@@ -83,8 +83,12 @@ class InsertionSampler:
 
     @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask, *, editable_gaps=None):
-        if not getattr(algo, "supports_variable_length", False):
-            raise TypeError("InsertionSampler requires a variable-length assembly")
+        from . import requirements
+
+        requirements.require(
+            getattr(algo, "supports_variable_length", False),
+            "InsertionSampler requires a variable-length assembly",
+        )
         if (
             prompt_tokens.ndim != 2
             or prompt_tokens.shape != prompt_mask.shape

@@ -40,10 +40,13 @@ class AbsorbingAnalyticUpdate:
         return scores.double() if self.use_float64 else scores
 
     def initialize(self, algo, prompt_tokens, prompt_mask):
-        if not isinstance(
-            algo.predictor, AbsorbingScoreParameterization
-        ) or not isinstance(algo.process, AbsorbingProcess):
-            raise TypeError("analytic sampling requires absorbing scores and process")
+        from . import requirements
+
+        requirements.require(
+            isinstance(algo.predictor, AbsorbingScoreParameterization)
+            and isinstance(algo.process, AbsorbingProcess),
+            "analytic sampling requires absorbing scores and process",
+        )
         return initialize_state(
             algo,
             prompt_tokens,

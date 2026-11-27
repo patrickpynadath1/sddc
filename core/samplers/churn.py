@@ -1,6 +1,7 @@
 """Random reopening of committed positions, independent of token selection."""
 import math
 import torch
+from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
 from core.processes.absorbing import AbsorbingProcess
 from .policies import select_state
 
@@ -26,14 +27,20 @@ class RandomUncommitment:
 
     def validate(self, views, commitment):
         if commitment != "freeze":
-            raise ValueError("random uncommitment requires freeze commitment")
+            raise IncompatibleRecipeValueError(
+                "random uncommitment requires freeze commitment"
+            )
         for view in views:
             if not isinstance(view.process, AbsorbingProcess) and not callable(
                 getattr(view.process, "corrupt_state", None)
             ):
-                raise TypeError("random uncommitment requires a forward corrupt_state kernel")
+                raise IncompatibleRecipeError(
+                    "random uncommitment requires a forward corrupt_state kernel"
+                )
             if not callable(getattr(view.representation, "encode", None)):
-                raise TypeError("random uncommitment requires a token-encoding representation")
+                raise IncompatibleRecipeError(
+                    "random uncommitment requires a token-encoding representation"
+                )
 
     def __call__(self, views, states, points, tokens, committed, prompt_mask, index, steps):
         probability = self.probability(index, steps)

@@ -12,8 +12,12 @@ class PermutedAutoregressiveSampler(AutoregressiveSampler):
 
     @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask):
-        if not isinstance(algo, PermutedAutoregressive):
-            raise TypeError("permuted sampler requires PermutedAutoregressive")
+        from . import requirements
+
+        requirements.require(
+            isinstance(algo, PermutedAutoregressive),
+            "permuted sampler requires PermutedAutoregressive",
+        )
         if (
             prompt_tokens.ndim != 2
             or prompt_tokens.shape != prompt_mask.shape

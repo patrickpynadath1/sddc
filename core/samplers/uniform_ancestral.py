@@ -19,22 +19,28 @@ def _single_process(algo):
     return process
 
 
-def initialize_uniform(algo, prompt_tokens, prompt_mask):
+def validate_uniform_recipe(algo):
     process = _single_process(algo)
     posterior_process = isinstance(process, PosteriorUniformProcess)
+    predictor = getattr(algo, "predictor", None)
     valid_predictor = (
         (
-            isinstance(algo.predictor, PosteriorParameterization)
-            and isinstance(algo.predictor.constraints, UnconstrainedPosterior)
-            and algo.predictor.mask_index is None
+            isinstance(predictor, PosteriorParameterization)
+            and isinstance(predictor.constraints, UnconstrainedPosterior)
+            and predictor.mask_index is None
         )
         if posterior_process
-        else isinstance(algo.predictor, PlugInParameterization)
+        else isinstance(predictor, PlugInParameterization)
     )
-    if not isinstance(process, UniformProcess) or not valid_predictor:
-        raise TypeError(
-            "uniform samplers require matching posterior/process or plug-in/process semantics"
-        )
+    requirements.require(
+        isinstance(process, UniformProcess) and valid_predictor,
+        "uniform samplers require matching posterior/process or plug-in/process semantics",
+    )
+    return process
+
+
+def initialize_uniform(algo, prompt_tokens, prompt_mask):
+    process = validate_uniform_recipe(algo)
     if (
         prompt_tokens.ndim != 2
         or prompt_mask.shape != prompt_tokens.shape
@@ -110,6 +116,7 @@ class UniformAncestralSampler(DiscreteSampler):
         return self._composed("float64" if self.use_float64 else "float32")
 
     def sample(self, algo, prompt_tokens, prompt_mask):
+        validate_uniform_recipe(algo)
         # Posterior uniform diffusion runs on the hybrid (view) path.
         if hasattr(algo, "views"):
             return self.composed().sample(algo, prompt_tokens, prompt_mask)

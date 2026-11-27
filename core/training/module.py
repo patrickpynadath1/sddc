@@ -59,9 +59,11 @@ def build_algorithm(config):
             detach=feedback.get("detach", False),
         )
     if config.get("self_conditioning", {}).get("enabled", False):
+        from core.contracts import IncompatibleRecipeValueError
+
         policy = getattr(algorithm, "prediction", None)
         if policy is None or not policy.enabled:
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "self-conditioning requires an enabled prediction coordinator on this algorithm"
             )
     return algorithm

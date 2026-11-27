@@ -48,8 +48,10 @@ class TokenFeedbackBlocks(nn.Module):
             raise ValueError(
                 f"token feedback depth {self.depth} must be in [0, {len(blocks) - 1}]"
             )
+        from core.contracts import IncompatibleRecipeError
+
         if project is None or feedback_embedding is None:
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "token feedback requires an explicit token output head and token embedding table"
             )
         auxiliary_logits = None
@@ -59,7 +61,7 @@ class TokenFeedbackBlocks(nn.Module):
                 extracted = self.extractor(hidden, rotary, condition, attention_mask)
                 auxiliary_logits = project(extracted, condition)
                 if auxiliary_logits.shape[-1] != feedback_embedding.shape[0]:
-                    raise TypeError(
+                    raise IncompatibleRecipeError(
                         "token feedback output vocabulary must match the token embedding table; "
                         "score/velocity outputs need an explicit token readout"
                     )

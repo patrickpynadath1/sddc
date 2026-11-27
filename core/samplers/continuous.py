@@ -47,15 +47,18 @@ class ContinuousSampler:
 
     @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask):
-        if not isinstance(getattr(algo, "predictor", None), PosteriorParameterization):
-            raise TypeError("continuous sampling requires PosteriorParameterization")
+        from core.contracts import IncompatibleRecipeValueError
+
+        requirements.predictor(
+            algo, PosteriorParameterization, "continuous sampling requires PosteriorParameterization"
+        )
         requirements.process_method(algo, "reverse_vector_field", "continuous sampling", "Gaussian")
         algo = prediction_session(algo)
         if (
             isinstance(algo, PredictionSession)
             and not self.supports_prediction_feedback
         ):
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "self-conditioning is not yet integrated with adaptive ODE sampling; use Euler or Heun"
             )
         initial_time = torch.full(

@@ -115,14 +115,16 @@ def run_cell(experiment, sampler=None, overrides=None):
 
 
 def outcome(experiment, sampler=None, overrides=None):
+    from core.contracts import IncompatibleRecipeError
+
     try:
         run_cell(experiment, sampler, overrides)
         return "works", ""
     except Exception as error:  # noqa: BLE001 - report every failure
         cause = error
-        while not isinstance(cause, (TypeError, ValueError)) and cause.__cause__ is not None:
+        while not isinstance(cause, IncompatibleRecipeError) and cause.__cause__ is not None:
             cause = cause.__cause__  # Hydra wraps constructor errors
-        if isinstance(cause, (TypeError, ValueError)):
+        if isinstance(cause, IncompatibleRecipeError):
             message = str(cause).splitlines()[0][:160] if str(cause) else type(cause).__name__
             # One note per reason, not per sampler class that states it.
             message = re.sub(r"^[A-Z]\w*Sampler requires", "this sampler requires", message)

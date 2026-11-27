@@ -29,6 +29,7 @@ class EntropyBoundedSampler:
             )
         self.bound, self.max_steps = entropy_bound, max_steps
 
+    @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask):
         views = getattr(algo, "views", None)
         if views is None:
@@ -47,8 +48,10 @@ class EntropyBoundedSampler:
             # fraction, passed through the view's points.
             from core.processes.absorbing import AbsorbingProcess
 
-            if len(views) != 1 or not isinstance(views[0].process, AbsorbingProcess):
-                raise TypeError("entropy-bounded sampling needs one absorbing view")
+            requirements.require(
+                len(views) == 1 and isinstance(views[0].process, AbsorbingProcess),
+                "entropy-bounded sampling needs one absorbing view",
+            )
             process = views[0].process
             # It commits argmax tokens, so the posterior must never choose the mask.
             requirements.require(

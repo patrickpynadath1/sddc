@@ -84,7 +84,14 @@ class AncestralSampler(DiscreteSampler):
         return self._composed("float64", clean)
 
     def sample(self, algo, prompt_tokens, prompt_mask):
+        from core.parameterizations.score import AbsorbingScoreParameterization
+
+        requirements.require(
+            not isinstance(getattr(algo, "predictor", None), AbsorbingScoreParameterization),
+            "ancestral sampling requires a token probability predictor; "
+            "SEDD log scores need inference/sampler=analytic",
+        )
+        requirements.process_method(algo, "reverse", "ancestral sampling", "discrete")
         if hasattr(algo, "views"):
             return self.composed().sample(algo, prompt_tokens, prompt_mask)
-        requirements.process_method(algo, "reverse", "ancestral sampling", "discrete")
         return super().sample(algo, prompt_tokens, prompt_mask)

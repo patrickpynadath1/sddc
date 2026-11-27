@@ -1,6 +1,7 @@
 """One fixed-length sampling loop for pure and parallel-view diffusion recipes."""
 
 import torch
+from core.contracts import IncompatibleRecipeValueError
 from core.modifiers.hybrid.views import prior, clamp
 from core.modifiers.self_conditioning.session import prediction_session
 from .policies import AllPositions, TokenSelection, ReverseTransition, select_state
@@ -86,7 +87,9 @@ class ComposedSampler:
     def _reverse_to_clean(self, algo, states, prediction, points, time, generated):
         """One last native transition from the final grid time to time zero."""
         if len(algo.views) != 1 or states[0].is_floating_point():
-            raise ValueError("a terminal reverse transition needs one discrete view")
+            raise IncompatibleRecipeValueError(
+                "a terminal reverse transition needs one discrete view"
+            )
         view = algo.views[0]
         clean = algo.points(torch.zeros_like(time), corruption_mask=generated)
         return view.update(
@@ -100,23 +103,42 @@ class ComposedSampler:
 
     @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask):
+        from core.parameterizations.plug_in import PlugInParameterization
+        from core.parameterizations.score import AbsorbingScoreParameterization
+
         requirements.views(algo, type(self).__name__)
-        if getattr(algo, "supports_variable_length", False):
-            raise TypeError(
-                "fixed-length sampling requires a separate policy for length edits"
-            )
-        if not hasattr(algo, "views") or not callable(getattr(algo, "points", None)):
-            raise TypeError(
-                "sampling requires the single-view/parallel-view algorithm interface"
-            )
+        requirements.require(
+            not getattr(algo, "supports_variable_length", False),
+            "fixed-length sampling requires a separate policy for length edits",
+        )
+        requirements.require(
+            hasattr(algo, "views") and callable(getattr(algo, "points", None)),
+            "sampling requires the single-view/parallel-view algorithm interface",
+        )
+        predictor = getattr(algo, "predictor", None)
+        requirements.require(
+            not isinstance(predictor, AbsorbingScoreParameterization),
+            "this sampler requires a token probability predictor; "
+            "SEDD log scores need inference/sampler=analytic",
+        )
+        requirements.require(
+            not (
+                isinstance(predictor, PlugInParameterization)
+                and (self.commitment != "none" or self.transition.requires_tokens)
+            ),
+            "plug-in uniform estimates are not clean-token posteriors; "
+            "use inference/sampler=uniform_ancestral or uniform_entropy_bounded",
+        )
         self.transition.validate(algo.views, self.commitment)
         if self.churn is not None:
             self.churn.validate(algo.views, self.commitment)
         if self.corrector is not None:
             self.corrector.validate(algo.views)
         state_views = [i for i, v in enumerate(algo.views) if callable(getattr(v.process, "observed_tokens", None))]
-        if self.final_denoise == "state" and len(state_views) != 1:
-            raise TypeError("state decoding requires exactly one absorbing token view")
+        requirements.require(
+            self.final_denoise != "state" or len(state_views) == 1,
+            "state decoding requires exactly one absorbing token view",
+        )
         algo = prediction_session(algo)
         batch = len(prompt_tokens)
         prompt_mask = prompt_mask.bool()

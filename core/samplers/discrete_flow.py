@@ -19,16 +19,18 @@ class DiscreteFlowTransition:
     requires_tokens = True
 
     def validate(self, views, commitment):
+        from . import requirements
+
         for view in views:
-            if not isinstance(
-                view.process, (AbsorbingProcess, PosteriorUniformProcess)
-            ):
-                raise TypeError(
-                    "DFM requires absorbing or posterior-uniform mixture paths; "
-                    "plug-in weights are not clean-token posteriors"
-                )
-            if getattr(view.schedule, "output_kind", None) != "keep_rate":
-                raise TypeError("DFM requires a keep-rate schedule with its derivative")
+            requirements.require(
+                isinstance(view.process, (AbsorbingProcess, PosteriorUniformProcess)),
+                "DFM requires absorbing or posterior-uniform mixture paths; "
+                "plug-in weights are not clean-token posteriors",
+            )
+            requirements.require(
+                getattr(view.schedule, "output_kind", None) == "keep_rate",
+                "DFM requires a keep-rate schedule with its derivative",
+            )
 
     def __call__(
         self, view, state, probabilities, tokens, source, destination, **kwargs

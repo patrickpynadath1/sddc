@@ -13,4 +13,7 @@ class HeunSampler(FixedStepSampler):
     def steps_for_nfe(self, nfe):
         """Two field evaluations per step plus the terminal decoding call."""
         nfe = requirements.integer_nfe(nfe)
-        return max(1, (int(nfe) - 1) // 2)
+        steps = (int(nfe) - 1) // 2
+        if steps < 1:
+            raise ValueError("Heun sampling requires at least 3 NFE")
+        return steps

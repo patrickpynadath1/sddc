@@ -37,7 +37,11 @@ class SimplexBridgeSampler:
     def steps_for_nfe(self, nfe):
         """One model call per step (two with guidance); no terminal call."""
         nfe = requirements.integer_nfe(nfe)
-        return max(1, int(nfe) // (2 if self.guidance is not None else 1))
+        calls = 2 if self.guidance is not None else 1
+        steps = int(nfe) // calls
+        if steps < 1:
+            raise ValueError(f"simplex bridge sampling requires at least {calls} NFE")
+        return steps
 
     @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask):

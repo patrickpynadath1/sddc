@@ -36,7 +36,10 @@ class BlurAncestralSampler:
         """Each of steps + 1 predictions costs one call, two with SC bootstrap."""
         nfe = requirements.integer_nfe(nfe)
         calls = 2 if self.self_conditioning_mode == "bootstrap" else 1
-        return max(1, int(nfe) // calls - 1)
+        steps = int(nfe) // calls - 1
+        if steps < 1:
+            raise ValueError(f"blur ancestral sampling requires at least {2 * calls} NFE")
+        return steps
 
     @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask):

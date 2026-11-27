@@ -37,11 +37,14 @@ class SphericalFlowSampler:
         nfe = requirements.integer_nfe(nfe)
         return max(1, int(nfe))
 
+    @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask):
         from core.algorithms.spherical_flow_matching import SphericalFlowMatching
 
-        if not isinstance(algo, SphericalFlowMatching):
-            raise TypeError("spherical sampler requires spherical flow matching")
+        requirements.require(
+            isinstance(algo, SphericalFlowMatching),
+            "spherical sampler requires spherical flow matching",
+        )
         if prompt_tokens.ndim != 2 or prompt_mask.shape != prompt_tokens.shape:
             raise ValueError(
                 "prompt tokens and mask must have matching [batch, length] shapes"

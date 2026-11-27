@@ -21,7 +21,21 @@ class CANDIEntropyBoundedSampler:
 
     @torch.no_grad()
     def sample(self, algo, prompt_tokens, prompt_mask):
+        from core.parameterizations.score import AbsorbingScoreParameterization
+        from core.processes.absorbing import AbsorbingProcess
+
         requirements.views(algo, type(self).__name__)
+        requirements.require(
+            not isinstance(getattr(algo, "predictor", None), AbsorbingScoreParameterization),
+            "this sampler requires PosteriorParameterization; "
+            "SEDD log scores need inference/sampler=analytic",
+        )
+        requirements.require(
+            len(algo.views) >= 2
+            and isinstance(algo.views[0].process, AbsorbingProcess)
+            and getattr(algo.views[0].schedule, "output_kind", None) == "keep_rate",
+            "CANDI hybrid EB requires a multi-view recipe whose first view is absorbing with a keep-rate schedule",
+        )
         algo = prediction_session(algo)
         batch, length = prompt_tokens.shape
         # Historical CANDI solver grid deliberately stops short of both endpoints.
@@ -133,8 +147,10 @@ class MaskedHybridEntropyBoundedSampler(ParallelEntropyBoundedSampler):
         from core.processes.absorbing import AbsorbingProcess
 
         requirements.views(algo, type(self).__name__)
-        if not any(isinstance(v.process, AbsorbingProcess) for v in algo.views):
-            raise ValueError("Masked hybrid EB requires an absorbing process view")
+        requirements.require(
+            any(isinstance(v.process, AbsorbingProcess) for v in algo.views),
+            "Masked hybrid EB requires an absorbing process view",
+        )
         output, info = super().sample(algo, prompt_tokens, prompt_mask)
         info.pop("completed_per_sample")
         info.pop("freeze")

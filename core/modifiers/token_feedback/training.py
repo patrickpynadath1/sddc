@@ -43,15 +43,17 @@ class TokenFeedback(nn.Module):
         self, algorithm, *, depth, loss_weight=1.0, detach=False
     ):
         super().__init__()
+        from core.contracts import IncompatibleRecipeError, IncompatibleRecipeValueError
+
         if loss_weight < 0:
             raise ValueError("token feedback loss weight must be nonnegative")
         if getattr(algorithm, "supports_variable_length", False):
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "token feedback auxiliary loss requires compacted target alignment for variable-length sequences"
             )
         passes = getattr(algorithm, "training_passes", 1)
         if passes != 1:
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 f"token feedback needs one network pass per training loss; "
                 f"{type(algorithm).__name__} makes {passes}"
             )
@@ -60,7 +62,7 @@ class TokenFeedback(nn.Module):
             getattr(prediction, "enabled", False)
             and getattr(prediction, "gradient_mode", "detached") != "detached"
         ):
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "token feedback requires detached self-conditioning gradient_mode"
             )
         from core.modifiers.encoder_decoder import EncoderDecoderModel
@@ -68,7 +70,7 @@ class TokenFeedback(nn.Module):
         cursor = getattr(algorithm, "model", None)
         while cursor is not None:
             if isinstance(cursor, EncoderDecoderModel):
-                raise TypeError("token feedback is not supported with EncoderDecoderModel")
+                raise IncompatibleRecipeError("token feedback is not supported with EncoderDecoderModel")
             cursor = getattr(cursor, "model", None)
         self.algorithm = algorithm
         model = _backbone(algorithm.model)
@@ -96,21 +98,21 @@ class TokenFeedback(nn.Module):
             )
             table = model.feedback_embedding_table()
         if blocks is None or not blocks or table is None:
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 "token feedback requires a transformer with a compatible token embedding table"
             )
         if not 0 <= depth < len(blocks):
             raise ValueError(f"token feedback depth must be in [0, {len(blocks) - 1}]")
         if type(model.block_execution) is not DiffusionBlocks:
             # Replacing another policy (e.g. depth mixing) would silently drop it.
-            raise ValueError(
+            raise IncompatibleRecipeValueError(
                 "token feedback requires the standard block policy, not "
                 f"{type(model.block_execution).__name__}"
             )
         hidden_size = table.shape[1]
         block_dim = blocks[depth].attn_qkv.in_features
         if hidden_size != block_dim:
-            raise TypeError(
+            raise IncompatibleRecipeError(
                 f"token feedback table width ({hidden_size}) must match backbone hidden size ({block_dim})"
             )
         model.block_execution = TokenFeedbackBlocks(

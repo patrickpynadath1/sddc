@@ -5,9 +5,12 @@ inside the loop. docs/validation/compatibility.md records every family x sampler
 """
 
 
+from core.contracts import IncompatibleRecipeError
+
+
 def require(condition, message):
     if not condition:
-        raise TypeError(message)
+        raise IncompatibleRecipeError(message)
 
 
 def predictor(algo, kind, message):
