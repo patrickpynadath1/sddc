@@ -108,13 +108,12 @@ for a checkpoint-specific snapshot and its limitations.
 
 ## Explicit omissions
 
-Maze and Zebra tasks, legacy hub-path workflows, latent flow matching,
-directly predicted continuous velocity, RePlaid hybrids, and simplex teacher/
-student distillation are not included. Learned contextual or compressing
-encoders are not implemented by the tokenwise representation interface.
-Legacy optimizer-state import and bitwise interrupted-run data replay are also
-outside the current guarantees. Removing legacy source did not turn these
-omissions into implemented functionality.
+Zebra tasks, legacy hub-path workflows, latent flow matching, directly predicted
+continuous velocity, and simplex teacher/student distillation are not included.
+Learned contextual or compressing encoders are not implemented by the tokenwise
+representation interface. Legacy optimizer-state import and bitwise
+interrupted-run data replay are also outside the current guarantees. Removing
+legacy source did not turn these omissions into implemented functionality.
 
 Conditional REPLAiD hybrid: `test_replaid_hybrid.py` checks the inverse-CDF
 proposal distribution and endpoints, second-moment gradient, exact enumeration

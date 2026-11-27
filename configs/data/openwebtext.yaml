@@ -1,4 +1,4 @@
-cache_dir: ${hydra:runtime.cwd}/core/data_cache/openwebtext
+cache_dir: ${oc.env:SDDC_STORAGE_ROOT,${oc.env:HOME}/.cache/sddc}/data_cache/openwebtext
 dataset_name: Skylion007/openwebtext
 revision: null
 train_split: train[:-100000]

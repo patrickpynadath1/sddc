@@ -1,7 +1,7 @@
 # @package calibration
 _target_: core.noise_schedules.duo_calibration.DuoCalibration
 vocab_size: ${task.vocab_size}
-cache_path: ${hydra:runtime.cwd}/core/data_cache/duo_integrals/v${task.vocab_size}_100000.npz
+cache_path: ${oc.env:SDDC_STORAGE_ROOT,${oc.env:HOME}/.cache/sddc}/data_cache/duo_integrals/v${task.vocab_size}_100000.npz
 gamma_min: -3.5
 gamma_max: -1.75
 table_gamma_min: -5.0

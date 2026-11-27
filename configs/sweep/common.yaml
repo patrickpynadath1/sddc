@@ -50,6 +50,7 @@ preparation:
   recipe_fields:
   - model
   - representation
+  - process
   - algorithm
   - parameterization
   - objective
@@ -57,6 +58,11 @@ preparation:
   - time_sampler
   - prediction
   - self_conditioning
+  - block_diffusion
+  - token_feedback
+  - variable_length
+  - encoder_decoder
+  - sampler
   - optimizer
   local:
     resources_per_job:
@@ -127,9 +133,4 @@ hydra:
   sweeper:
     params:
       seed: '1'
-      ~training.performance.hidden_only_bootstrap: 'false'
-      ~training.performance.activation_checkpointing: 'false'
-      ~training.performance.compile.mode: default
-      ~training.performance.compile.fullgraph: 'false'
-      ~training.performance.compile.objective: 'false'
       task: battery/sudoku_hard,battery/text8,battery/tinystories

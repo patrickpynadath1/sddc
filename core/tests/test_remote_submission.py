@@ -71,3 +71,32 @@ def test_runtime_env_targets_persistent_storage():
     assert env["env_vars"]["SDDC_SOURCE_ID"] == "aaaaaaaaaaaa-bbbbbbbbbbbb"
     assert "core/data_cache" in env["excludes"]
     assert Path(env["working_dir"]) == remote.REPO
+
+
+def test_gpus_subcommand_requires_storage_root(monkeypatch):
+    import sys
+
+    monkeypatch.delenv("SDDC_REMOTE_STORAGE_ROOT", raising=False)
+    monkeypatch.setattr(sys, "argv", ["sddc_remote.py", "gpus"])
+    with pytest.raises(SystemExit) as exc:
+        remote.main()
+    assert exc.value.code == 2
+
+
+def test_save_dataset_uses_unique_temp_directories(tmp_path):
+    from core.data.cache import save_dataset
+
+    seen = []
+
+    class FakeDataset:
+        def save_to_disk(self, path):
+            seen.append(Path(path).name)
+            (Path(path) / "data.bin").write_bytes(b"ok")
+
+    target = tmp_path / "cache_a"
+    save_dataset(FakeDataset(), target)
+    assert (target / "data.bin").read_bytes() == b"ok"
+    # Second call targeting an existing cache cleans up its unique temp dir safely.
+    save_dataset(FakeDataset(), target)
+    assert len(set(seen)) == 2
+    assert list(tmp_path.iterdir()) == [target]

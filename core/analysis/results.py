@@ -77,9 +77,14 @@ def _winning_candidate_dir(path):
         return None
     data = _read(selected_path)
     checkpoint = data.get("checkpoint")
-    if checkpoint:
+    if isinstance(checkpoint, dict):
+        checkpoint = checkpoint.get("checkpoint")
+    if isinstance(checkpoint, str):
+        for parent in Path(checkpoint).parents:
+            if parent.parent.name == "candidates" and (parent / "inference").is_dir():
+                return parent
         candidate = Path(checkpoint).parent.parent
-        if candidate.exists():
+        if (candidate / "inference").is_dir():
             return candidate
     if data.get("parameters") is not None:
         import hashlib

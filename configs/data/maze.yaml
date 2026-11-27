@@ -1,4 +1,4 @@
-cache_dir: ${hydra:runtime.cwd}/core/data_cache
+cache_dir: ${oc.env:SDDC_STORAGE_ROOT,${oc.env:HOME}/.cache/sddc}/data_cache
 # Grid of cells connected by passages; walls live between adjacent cells.
 grid_size: 10
 num_waypoints: 0

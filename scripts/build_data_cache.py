@@ -22,7 +22,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-SWEEPS = ["sc_vs_depth", "continuous_schedules", "block_encoder_decoder", "tokenizer_ladder"]
+SWEEPS = [
+    "sc_vs_depth",
+    "continuous_schedules",
+    "block_encoder_decoder",
+    "tokenizer_ladder",
+    "hybrid_sc",
+]
 
 
 def plan(sweep, output):

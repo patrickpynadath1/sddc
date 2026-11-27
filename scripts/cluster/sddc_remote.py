@@ -183,8 +183,12 @@ def main():
     commands.add_parser("tunnel", help=f"Forward port {DASHBOARD_PORT} from SDDC_REMOTE_HOST (blocks)")
     commands.add_parser("fetch-token", help="Copy the cluster token from SDDC_REMOTE_HOST")
     args = parser.parse_args()
-    needs = {"submit": ("SDDC_REMOTE_STORAGE_ROOT",), "tunnel": ("SDDC_REMOTE_HOST",),
-             "fetch-token": ("SDDC_REMOTE_HOST", "SDDC_REMOTE_STORAGE_ROOT")}
+    needs = {
+        "submit": ("SDDC_REMOTE_STORAGE_ROOT",),
+        "gpus": ("SDDC_REMOTE_STORAGE_ROOT",),
+        "tunnel": ("SDDC_REMOTE_HOST",),
+        "fetch-token": ("SDDC_REMOTE_HOST", "SDDC_REMOTE_STORAGE_ROOT"),
+    }
     missing = [name for name in needs.get(args.action, ()) if not os.environ.get(name)]
     if missing:
         parser.error(f"set {' and '.join(missing)} (see docs/guides/remote-execution.md)")
@@ -214,13 +218,15 @@ def main():
         os.execvp("ssh", ["ssh", "-N", "-L", f"{DASHBOARD_PORT}:127.0.0.1:{DASHBOARD_PORT}", HOST])
     elif args.action == "fetch-token":
         TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
+        remote_token = shlex.quote(f"{STORAGE_ROOT}/ray/rj.token")
         token = subprocess.run(
-            ["ssh", HOST, f"cat {STORAGE_ROOT}/ray/rj.token"],
+            ["ssh", HOST, f"cat {remote_token}"],
             check=True,
             capture_output=True,
         ).stdout
         TOKEN_PATH.touch(mode=0o600)
         TOKEN_PATH.write_bytes(token)
+        os.chmod(TOKEN_PATH, 0o600)
         print(f"Saved {TOKEN_PATH}")
 
 

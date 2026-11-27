@@ -34,11 +34,17 @@ case ${1:-status} in
     aws ec2 wait instance-running --instance-ids "$id"
     ip=$(aws ec2 describe-instances --instance-ids "$id" \
       --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
-    # Rewrite HostName inside the "Host $host" block only.
+    if [[ -z "$ip" || "$ip" == "None" ]]; then
+      echo "instance $id has no public IP yet; aborting without modifying ~/.ssh/config" >&2
+      exit 1
+    fi
+    # Rewrite HostName inside the "Host $host" block only, preserving 0600 permissions.
     awk -v h="$host" -v ip="$ip" '
       $1 == "Host" { inblock = ($2 == h) }
       inblock && $1 == "HostName" { sub(/HostName.*/, "HostName " ip) }
-      { print }' ~/.ssh/config > ~/.ssh/config.tmp && mv ~/.ssh/config.tmp ~/.ssh/config
+      { print }' ~/.ssh/config > ~/.ssh/config.tmp
+    chmod 600 ~/.ssh/config.tmp
+    mv ~/.ssh/config.tmp ~/.ssh/config
     for _ in $(seq 1 20); do ssh -o ConnectTimeout=5 "$host" true 2>/dev/null && break; sleep 6; done
     ssh "$host" "tmux has-session -t sddc-head 2>/dev/null || (cd $root/sddc-head && \
       tmux new -d -s sddc-head 'SDDC_STORAGE_ROOT=$root GPUS=$gpus CPUS=\$(nproc) scripts/cluster/start_head.sh 2>&1 | tee $root/head.log')"

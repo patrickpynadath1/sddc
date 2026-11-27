@@ -64,8 +64,11 @@ def prepare_case(config):
             config, sampler, evaluation["nfe"]
         )
     recipe = {
-        key: None if config[key] is None else OmegaConf.to_container(config[key], resolve=False)
+        key: None
+        if config.get(key) is None
+        else OmegaConf.to_container(config[key], resolve=False)
         for key in metadata["recipe_fields"]
+        if key in config
     }
     config.algorithm_definition = recipe
     config.benchmark = dict(
