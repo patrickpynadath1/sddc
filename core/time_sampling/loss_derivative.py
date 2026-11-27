@@ -71,7 +71,8 @@ class LossDerivativeTimeSampler(nn.Module):
             return
         weights = torch.ones_like(token_loss) if mask is None else mask.to(token_loss)
         counts = weights.sum(-1)
-        loss = (token_loss.detach() * weights).sum(-1) / counts.clamp_min(1)
+        masked = torch.where(weights > 0, token_loss.detach(), torch.zeros_like(token_loss))
+        loss = (masked * weights).sum(-1) / counts.clamp_min(1)
         valid = (counts > 0) & (torch.isfinite(loss) & torch.isfinite(times))
         pairs = torch.stack((times.detach()[valid], loss[valid]), -1)
         if torch.distributed.is_initialized():

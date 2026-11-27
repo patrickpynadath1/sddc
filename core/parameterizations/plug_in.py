@@ -45,8 +45,9 @@ class PlugInParameterization:
 
     def training_plugin(self, logits, observed=None):
         """Apply model softcapping, without inference-only shaping."""
-        # Softcap in at least FP32, as the posterior path does; unchanged when off.
-        if self.softcap is not None and logits.dtype in (torch.float16, torch.bfloat16):
+        # Promote half precision to FP32, matching PosteriorParameterization, so
+        # uniform V-way log sums do not lose precision in BF16/FP16.
+        if logits.dtype in (torch.float16, torch.bfloat16):
             logits = logits.float()
         return softcap_logits(logits, self.softcap).log_softmax(-1)
 

@@ -147,7 +147,7 @@ class PlaidGammaSchedule(LearnedLogSNRSchedule):
         activation = torch.tanh((t[:, None] - 0.5) * positive_in + self.bias)
         lower = torch.tanh(self.bias - 0.5 * positive_in)
         upper = torch.tanh(self.bias + 0.5 * positive_in)
-        normalizer = ((upper - lower) * positive_out).sum()
+        normalizer = ((upper - lower) * positive_out).sum().clamp_min(1e-12)
         shape = ((activation - lower) * positive_out).sum(-1) / normalizer
         derivative = ((1 - activation.square()) * positive_in * positive_out).sum(
             -1
@@ -155,7 +155,7 @@ class PlaidGammaSchedule(LearnedLogSNRSchedule):
         return shape, derivative
 
     def bounds(self):
-        return self.gamma_min, self.gamma_max
+        return self.gamma_min, torch.maximum(self.gamma_max, self.gamma_min + 1e-4)
 
 
 class LinearLogSNRSchedule(LearnedLogSNRSchedule):

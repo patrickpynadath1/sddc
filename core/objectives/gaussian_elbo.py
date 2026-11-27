@@ -80,8 +80,10 @@ class GaussianELBO:
         clean = representation.encode(tokens)
         target = clean if detached is None else detach_selected(clean, detached)
         predicted = embedding_mean(log_probs.exp(), table, detached)
+        safe_sigma = torch.where(rows, torch.ones_like(path.sigma), path.sigma)
+        safe_path = type(path)(path.alpha, safe_sigma, path.dalpha_dt, path.dsigma_dt)
         reconstruction = token_cross_entropy(log_probs, tokens)
-        diffusion = gaussian_diffusion_weight(path)[:, None] * (
+        diffusion = gaussian_diffusion_weight(safe_path)[:, None] * (
             (predicted - target).double().square().sum(-1)
         )
         prior = gaussian_prior_kl(schedule, clean)

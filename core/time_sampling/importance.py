@@ -61,7 +61,7 @@ class PiecewiseImportanceTimeSampler(nn.Module):
 
     def proposal_density(self, value):
         p = self.probabilities()
-        index = (value * p.numel()).long().clamp_max(p.numel() - 1)
+        index = (value * p.numel()).floor().long().clamp(0, p.numel() - 1)
         return p.numel() * p[index]
 
     def draw(self, count):

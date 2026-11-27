@@ -11,9 +11,9 @@ class AbsorbingScoreEntropy:
         """Score entropy at masked positions, including the reference constant."""
         assert not low_var
         masked_indices = xt == self.mask_index
-        sigma = -alpha_t.log()
-        dsigma = -dalpha_t / alpha_t
-        expsig_minus_1 = torch.expm1(sigma).expand_as(xt)
+        sigma = -alpha_t.clamp_min(1e-30).log()
+        dsigma = -dalpha_t / alpha_t.clamp_min(1e-30)
+        expsig_minus_1 = torch.expm1(sigma).clamp_min(1e-30).expand_as(xt)
         q_ratio = 1 / expsig_minus_1[masked_indices]
         words_that_were_masked = x0[masked_indices]
         neg_term = q_ratio * torch.gather(
@@ -27,6 +27,7 @@ class AbsorbingScoreEntropy:
                 :, self.mask_index + 1 :
             ].sum(dim=-1)
         const = q_ratio * (q_ratio.log() - 1)
-        entropy = torch.zeros(*xt.shape, device=xt.device)
-        entropy[masked_indices] += pos_term - neg_term + const
+        dtype = torch.result_type(log_x_theta, alpha_t)
+        entropy = torch.zeros(*xt.shape, device=xt.device, dtype=dtype)
+        entropy[masked_indices] += (pos_term - neg_term + const).to(dtype)
         return dsigma * entropy

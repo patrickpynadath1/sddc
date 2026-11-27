@@ -9,7 +9,9 @@ from core.objectives.composition import Component, SumTerms
 class GapCountLoss(nn.Module):
     def forward(self, expected, counts, mask, rate):
         # Poisson NLL without the target-only log-factorial constant.
-        loss = expected - counts * expected.log()
+        # Mask before log so zero-count / padded positions never produce NaN gradients.
+        safe_expected = torch.where(mask, expected.clamp_min(1e-30), torch.ones_like(expected))
+        loss = expected - torch.special.xlogy(counts, safe_expected)
         return (torch.where(mask, loss, 0) * rate[:, None]).sum(-1)
 
 
