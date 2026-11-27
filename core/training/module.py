@@ -109,11 +109,21 @@ class TrainingModule(L.LightningModule):
     def on_train_start(self):
         if self._pending_rng:
             state = self._pending_rng
-            torch.set_rng_state(state["torch"].cpu())
-            random.setstate(state["python"])
-            np.random.set_state(state["numpy"])
-            if self.device.type == "cuda" and state.get("cuda") is not None:
-                torch.cuda.set_rng_state(state["cuda"].cpu(), self.device)
+            rank = getattr(self, "global_rank", 0)
+            if rank == 0:
+                torch.set_rng_state(state["torch"].cpu())
+                random.setstate(state["python"])
+                np.random.set_state(state["numpy"])
+                if self.device.type == "cuda" and state.get("cuda") is not None:
+                    torch.cuda.set_rng_state(state["cuda"].cpu(), self.device)
+            else:
+                # Avoid collapsing all DDP ranks to rank 0's identical RNG stream.
+                base_seed = int(self.config.get("seed", 0)) + int(self.global_step) * 1009 + rank
+                torch.manual_seed(base_seed)
+                random.seed(base_seed)
+                np.random.seed(base_seed % (2**32))
+                if self.device.type == "cuda":
+                    torch.cuda.manual_seed(base_seed)
             self._pending_rng = None
 
     def training_step(self, batch, batch_idx):
@@ -140,8 +150,8 @@ class TrainingModule(L.LightningModule):
         for key in (
             "loss",
             "main_loss",
-            "clean_decoding_loss",
-            "decoded_denoising_ce",
+            "diffusion_loss",
+            "clean_loss",
             "token_feedback_loss",
             "content_loss",
             "insertion_loss",
@@ -211,30 +221,44 @@ class TrainingModule(L.LightningModule):
         self._valid_sum += result["loss_sum"]
         self._valid_count += result["num_tokens"]
 
+    def _close_validation_contexts(self):
+        context = getattr(self, "_validation_context", None)
+        if context is not None:
+            self._validation_context = None
+            context.__exit__(None, None, None)
+        rng = getattr(self, "_validation_rng", None)
+        if rng is not None:
+            self._validation_rng = None
+            rng.__exit__(None, None, None)
+
     def on_validation_epoch_end(self):
-        totals = (
-            self.all_gather(torch.stack([self._valid_sum, self._valid_count]))
-            .reshape(-1, 2)
-            .sum(0)
-        )
-        self.log(
-            getattr(self.algorithm, "validation_metric", "val/nll"),
-            totals[0] / totals[1].clamp_min(1),
-            sync_dist=False,
-        )
-        self._validation_context.__exit__(None, None, None)
-        self._validation_rng.__exit__(None, None, None)
+        try:
+            totals = (
+                self.all_gather(torch.stack([self._valid_sum, self._valid_count]))
+                .reshape(-1, 2)
+                .sum(0)
+            )
+            self.log(
+                getattr(self.algorithm, "validation_metric", "val/nll"),
+                totals[0] / totals[1].clamp_min(1),
+                sync_dist=False,
+            )
+        finally:
+            self._close_validation_contexts()
+
+    def on_exception(self, exception):
+        self._close_validation_contexts()
 
     def optimizer_step(self, *args, **kwargs):
         super().optimizer_step(*args, **kwargs)
-        if self.ema:
-            self.ema.update(self.algorithm.parameters())
-        # Match the reference lifecycle: EMA sees the optimizer's update,
-        # then representations enforce their parameter constraints.
+        # Apply representation constraints (centering/normalization) before EMA
+        # so EMA shadow weights remain on the representation manifold.
         for component in self.algorithm.modules():
             hook = getattr(component, "post_optimizer_step", None)
             if callable(hook):
                 hook()
+        if self.ema:
+            self.ema.update(self.algorithm.parameters())
 
     def optimizer_parameters(self, config):
         """Optional parameter-name groups, validated to avoid overlap/typos."""

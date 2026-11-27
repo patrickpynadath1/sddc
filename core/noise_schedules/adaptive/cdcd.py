@@ -128,8 +128,9 @@ class CDCDAdaptiveSchedule(BufferedAdaptiveSchedule):
             cdf = (1 - self.uniform_mix) * cdf + self.uniform_mix * bin_grid
         cdf[0], cdf[-1] = 0.0, 1.0
         remapped_t = np.interp(self._grid, cdf, bin_grid)
-        hi = self.base.alpha_t(torch.tensor(0.0, dtype=torch.float64)).item()
-        lo = self.base.alpha_t(torch.tensor(1.0, dtype=torch.float64)).item()
+        device = self.t_buf.device
+        hi = self.base.alpha_t(torch.tensor(0.0, dtype=torch.float64, device=device)).item()
+        lo = self.base.alpha_t(torch.tensor(1.0, dtype=torch.float64, device=device)).item()
         alpha = hi + (lo - hi) * remapped_t
         alpha[0], alpha[-1] = hi, lo
         alpha_tensor = torch.from_numpy(alpha).to(self.ema_alpha_vals)
@@ -140,8 +141,13 @@ class CDCDAdaptiveSchedule(BufferedAdaptiveSchedule):
             alpha = (self.ema_alpha_vals / correction).cpu().numpy()
             alpha[0], alpha[-1] = hi, lo
         loss_profile = np.interp(self._grid, bin_grid, bin_loss)
-        density = np.gradient(cdf, bin_grid)
-        density = np.interp(self._grid, bin_grid, density)
+        # Derive sampling density from the actual (EMA-smoothed) alpha curve so
+        # _current_density(progress) matches the distribution that generates samples.
+        progress_curve = (hi - alpha) / max(hi - lo, np.finfo(np.float64).eps)
+        progress_curve = np.clip(np.maximum.accumulate(progress_curve), 0.0, 1.0)
+        progress_curve[0], progress_curve[-1] = 0.0, 1.0
+        effective_cdf = np.interp(self._grid, progress_curve, self._grid)
+        density = np.gradient(effective_cdf, self._grid)
         density = np.maximum(density, np.finfo(np.float64).eps)
         self.loss_profile.copy_(torch.from_numpy(loss_profile))
         self.sampling_density.copy_(torch.from_numpy(density / density.sum()))

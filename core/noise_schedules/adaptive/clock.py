@@ -141,7 +141,8 @@ class BufferedAdaptiveSchedule(torch.nn.Module):
         return self._evaluate(self._dalpha_spline, self.base.alpha_prime_t, t)
 
     def snapshot(self):
-        grid = torch.as_tensor(self._grid, dtype=torch.float64)
+        device = self.t_buf.device
+        grid = torch.as_tensor(self._grid, dtype=torch.float64, device=device)
         base_alpha = self.base.alpha_t(grid).detach().cpu()
         alpha = self.alpha_t(grid).detach().cpu()
         dalpha = self.alpha_prime_t(grid).detach().cpu()

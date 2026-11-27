@@ -123,7 +123,8 @@ class BlockDiffusion(nn.Module):
             logits = self.model.last_clean_logits
         finally:
             self.model.last_clean_logits = None
-        if self.clean_loss == "none" or self.clean_loss_weight == 0:
+        training = kwargs.get("training", self.training)
+        if self.clean_loss == "none" or self.clean_loss_weight == 0 or not training:
             return result
         valid = loss_mask[:, 1:].bool()
         count = valid.sum()

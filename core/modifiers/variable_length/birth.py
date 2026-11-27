@@ -81,7 +81,9 @@ class MaskInsertion(nn.Module):
         if birth_times.numel() == 0:
             return tokens
         birth_keep = (
-            point(view, birth_times.flatten()).coefficients[0].reshape_as(birth_times)
+            point(view, birth_times.flatten(), training=True)
+            .coefficients[0]
+            .reshape_as(birth_times)
         )
         masked_probability = (1 - keep_now) / (1 - birth_keep).clamp_min(1e-7)
         if (masked_probability[editable] > 1 + 1e-5).any():
@@ -116,15 +118,17 @@ class UniformInsertion(nn.Module):
         self.validate(view)
         return view.process.prior(posterior.shape[:2], posterior.device)
 
-    def _keep(self, view, local_point, birth_times):
+    def _keep(self, view, local_point, birth_times, *, training=False):
         born = (
-            point(view, birth_times.flatten()).coefficients[0].reshape_as(birth_times)
+            point(view, birth_times.flatten(), training=training)
+            .coefficients[0]
+            .reshape_as(birth_times)
         )
         current = local_point.coefficients[0][:, None]
         return ((current - born) / (1 - born).clamp_min(1e-7)).clamp(0, 1)
 
     def corrupt_training(self, view, tokens, local_point, birth_times, editable):
-        keep = self._keep(view, local_point, birth_times)
+        keep = self._keep(view, local_point, birth_times, training=True)
         return view.process.corrupt(
             tokens.reshape(-1, 1), keep.flatten(), editable.reshape(-1, 1)
         ).reshape_as(tokens)

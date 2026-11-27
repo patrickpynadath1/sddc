@@ -38,13 +38,16 @@ class SFLMAdaptiveSchedule(BufferedAdaptiveSchedule):
             cdf = np.cumsum(importance)
         cdf /= cdf[-1]
         remapped_t = PchipInterpolator(cdf, self._grid)(self._grid)
+        device = self.t_buf.device
         if self.coordinate == "physical":
-            hi = self.base.alpha_t(torch.tensor(0.0, dtype=torch.float64)).item()
-            lo = self.base.alpha_t(torch.tensor(1.0, dtype=torch.float64)).item()
+            hi = self.base.alpha_t(torch.tensor(0.0, dtype=torch.float64, device=device)).item()
+            lo = self.base.alpha_t(torch.tensor(1.0, dtype=torch.float64, device=device)).item()
             alpha = hi + (lo - hi) * remapped_t
             alpha[0], alpha[-1] = hi, lo
         else:
-            alpha = self.base.alpha_t(torch.as_tensor(remapped_t)).cpu().numpy()
+            alpha = self.base.alpha_t(
+                torch.as_tensor(remapped_t, dtype=torch.float64, device=device)
+            ).cpu().numpy()
         alpha_tensor = torch.from_numpy(alpha).to(self.ema_alpha_vals)
         self.refit_count += 1
         if self.ema > 0:

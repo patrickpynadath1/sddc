@@ -281,16 +281,17 @@ def test_cuda_bf16_loss_and_generation():
     assert generated.shape == tokens.shape
 
 
-def test_optimizer_lifecycle_ema_precedes_representation_projection(monkeypatch):
+def test_optimizer_lifecycle_representation_projection_precedes_ema(monkeypatch):
     import lightning as L
 
     module = TrainingModule(config())
     table = module.algorithm.representation.table
-    expected = table.detach().clone() * 2
+    original = table.detach().clone()
+    unprojected = original * 2
     monkeypatch.setattr(
         L.LightningModule,
         "optimizer_step",
-        lambda *args, **kwargs: table.data.copy_(expected),
+        lambda *args, **kwargs: table.data.copy_(unprojected),
     )
     module.optimizer_step()
     torch.testing.assert_close(table.norm(dim=-1), torch.ones(len(table)))
@@ -299,10 +300,9 @@ def test_optimizer_lifecycle_ema_precedes_representation_projection(monkeypatch)
         for index, parameter in enumerate(module.algorithm.parameters())
         if parameter is table
     )
-    # First EMA update uses min(.9999, 2/11), before the table is projected.
-    original = expected / 2
+    # First EMA update uses min(.9999, 2/11), after representation projection.
     torch.testing.assert_close(
-        module.ema.shadow_params[index], (2 / 11) * original + (9 / 11) * expected
+        module.ema.shadow_params[index], (2 / 11) * original + (9 / 11) * table.detach()
     )
 
 

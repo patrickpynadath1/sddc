@@ -55,6 +55,21 @@ class TokenFeedback(nn.Module):
                 f"token feedback needs one network pass per training loss; "
                 f"{type(algorithm).__name__} makes {passes}"
             )
+        prediction = getattr(algorithm, "prediction", None)
+        if (
+            getattr(prediction, "enabled", False)
+            and getattr(prediction, "gradient_mode", "detached") != "detached"
+        ):
+            raise TypeError(
+                "token feedback requires detached self-conditioning gradient_mode"
+            )
+        from core.modifiers.encoder_decoder import EncoderDecoderModel
+
+        cursor = getattr(algorithm, "model", None)
+        while cursor is not None:
+            if isinstance(cursor, EncoderDecoderModel):
+                raise TypeError("token feedback is not supported with EncoderDecoderModel")
+            cursor = getattr(cursor, "model", None)
         self.algorithm = algorithm
         model = _backbone(algorithm.model)
         blocks = getattr(model, "blocks", None)
@@ -66,15 +81,18 @@ class TokenFeedback(nn.Module):
         representation = getattr(algorithm, "representation", None)
         if representation is None and hasattr(algorithm, "views"):
             representation = getattr(algorithm.views[0], "representation", None)
-        if (
-            table is None
-            and representation is not None
-            and hasattr(model, "input_projection")
-        ):
+        input_slot = getattr(model, "input", None)
+        input_projection = getattr(model, "input_projection", None) or getattr(
+            input_slot, "projection", None
+        )
+        input_embedding = getattr(model, "input_embedding", None) or getattr(
+            input_slot, "embedding", None
+        )
+        if table is None and representation is not None and input_projection is not None:
             model.feedback_table_adapter = RepresentationFeedback(
                 representation,
-                model.input_projection,
-                getattr(model, "input_embedding", None),
+                input_projection,
+                input_embedding,
             )
             table = model.feedback_embedding_table()
         if blocks is None or not blocks or table is None:
@@ -90,6 +108,11 @@ class TokenFeedback(nn.Module):
                 f"{type(model.block_execution).__name__}"
             )
         hidden_size = table.shape[1]
+        block_dim = blocks[depth].attn_qkv.in_features
+        if hidden_size != block_dim:
+            raise TypeError(
+                f"token feedback table width ({hidden_size}) must match backbone hidden size ({block_dim})"
+            )
         model.block_execution = TokenFeedbackBlocks(
             blocks[depth], depth, hidden_size, detach=detach
         )

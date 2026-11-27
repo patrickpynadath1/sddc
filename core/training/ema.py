@@ -20,7 +20,20 @@ class ExponentialMovingAverage:
         self.decay = decay
         self.num_updates = 0 if use_num_updates else None
         self.shadow_params = [p.clone().detach() for p in parameters if p.requires_grad]
-        self.collected_params = []
+        self._collected_stack = []
+
+    @property
+    def collected_params(self):
+        return self._collected_stack[-1] if self._collected_stack else []
+
+    @collected_params.setter
+    def collected_params(self, value):
+        if not value:
+            self._collected_stack.clear()
+        elif self._collected_stack:
+            self._collected_stack[-1] = value
+        else:
+            self._collected_stack.append(value)
 
     def _trainable_parameters(self, parameters):
         parameters = [p for p in parameters if p.requires_grad]
@@ -52,6 +65,8 @@ class ExponentialMovingAverage:
         one_minus_decay = 1.0 - decay
         with torch.no_grad():
             parameters = list(self._trainable_parameters(parameters))
+            if not parameters:
+                return
             # One fused update instead of two kernels per parameter.
             torch._foreach_lerp_(self.shadow_params, parameters, one_minus_decay)
 
@@ -77,7 +92,7 @@ class ExponentialMovingAverage:
                 temporarily stored.
         """
         parameters = self._trainable_parameters(parameters)
-        self.collected_params = [param.detach().clone() for param in parameters]
+        self._collected_stack.append([param.detach().clone() for param in parameters])
 
     def restore(self, parameters):
         """
@@ -92,11 +107,11 @@ class ExponentialMovingAverage:
                 updated with the stored parameters.
         """
         parameters = self._trainable_parameters(parameters)
-        if len(self.collected_params) != len(parameters):
+        if not self._collected_stack or len(self._collected_stack[-1]) != len(parameters):
             raise ValueError("EMA stored parameter count mismatch")
-        for c_param, param in zip(self.collected_params, parameters):
+        stored = self._collected_stack.pop()
+        for c_param, param in zip(stored, parameters):
             param.data.copy_(c_param.data)
-        self.collected_params = []
 
     def state_dict(self):
         return dict(

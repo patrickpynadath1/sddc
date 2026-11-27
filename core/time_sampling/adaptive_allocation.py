@@ -57,7 +57,7 @@ class AdaptiveTimeAllocation(nn.Module):
 
     @torch.no_grad()
     def observe(self, reconstruction, diffusion, reconstruction_count, loss_mask=None):
-        if not 0 < reconstruction_count < len(diffusion):
+        if not self.training or not 0 < reconstruction_count < len(diffusion):
             return
         values = {
             "recon": masked_example_mean(reconstruction, loss_mask)[
@@ -65,11 +65,22 @@ class AdaptiveTimeAllocation(nn.Module):
             ],
             "diff": masked_example_mean(diffusion, loss_mask)[reconstruction_count:],
         }
+        distributed = torch.distributed.is_available() and torch.distributed.is_initialized()
         for name, samples in values.items():
             mean = getattr(self, f"{name}_mean_ema")
             second = getattr(self, f"{name}_second_ema")
-            mean.lerp_(samples.mean().to(mean), 1 - self.momentum)
-            second.lerp_(samples.square().mean().to(second), 1 - self.momentum)
+            stats = torch.stack(
+                [
+                    samples.sum().to(mean),
+                    samples.square().sum().to(second),
+                    torch.tensor(len(samples), dtype=mean.dtype, device=mean.device),
+                ]
+            )
+            if distributed:
+                torch.distributed.all_reduce(stats)
+            count = stats[2].clamp_min(1)
+            mean.lerp_(stats[0] / count, 1 - self.momentum)
+            second.lerp_(stats[1] / count, 1 - self.momentum)
             getattr(self, f"{name}_std_ema").copy_(
                 (second - mean.square()).clamp_min(1e-12).sqrt()
             )
