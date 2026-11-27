@@ -4,7 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
-import tempfile
+import uuid
 
 
 def file_sha256(path):
@@ -24,7 +24,7 @@ def save_dataset(dataset, cache):
     """
     cache = Path(cache)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    temporary = Path(tempfile.mkdtemp(prefix=f".{cache.name}.tmp-", dir=cache.parent))
+    temporary = cache.with_name(f".{cache.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
     try:
         dataset.save_to_disk(str(temporary))
         try:

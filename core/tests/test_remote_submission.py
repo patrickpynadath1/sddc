@@ -91,6 +91,7 @@ def test_save_dataset_uses_unique_temp_directories(tmp_path):
     class FakeDataset:
         def save_to_disk(self, path):
             seen.append(Path(path).name)
+            Path(path).mkdir(parents=True)
             (Path(path) / "data.bin").write_bytes(b"ok")
 
     target = tmp_path / "cache_a"

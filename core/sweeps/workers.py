@@ -9,7 +9,12 @@ import socket
 from omegaconf import OmegaConf
 
 from core.evaluation.reporting import metric_value
-from core.sweeps.configuration import prepare_run
+
+
+def _prepare_run(payload, output, resources):
+    from . import nested_tuning
+
+    return nested_tuning.prepare_run(payload, output, resources)
 
 
 class ValidationTask:
@@ -60,7 +65,7 @@ def _train_worker(payload, output):
         OmegaConf.update(config, key, value, force_add=True)
     config.mode = "train"
     config.checkpoint.resume = None
-    config = prepare_run(
+    config = _prepare_run(
         {"config": OmegaConf.to_container(config, resolve=False)},
         output,
         {"GPU": payload["resources"].get("gpu", 1)},
@@ -135,7 +140,7 @@ def _evaluate_worker(payload, output):
     for seed in evaluation["seeds"]:
         destination = Path(output) / f"seed-{seed}"
         config.seed = seed
-        prepared = prepare_run(
+        prepared = _prepare_run(
             {"config": OmegaConf.to_container(config, resolve=False)},
             destination,
             {"GPU": payload["resources"].get("gpu", 1)},

@@ -147,10 +147,12 @@ class MaskedHybridEntropyBoundedSampler(ParallelEntropyBoundedSampler):
         from core.processes.absorbing import AbsorbingProcess
 
         requirements.views(algo, type(self).__name__)
-        requirements.require(
-            any(isinstance(v.process, AbsorbingProcess) for v in algo.views),
-            "Masked hybrid EB requires an absorbing process view",
-        )
+        if not any(isinstance(v.process, AbsorbingProcess) for v in algo.views):
+            from core.contracts import IncompatibleRecipeValueError
+
+            raise IncompatibleRecipeValueError(
+                "Masked hybrid EB requires an absorbing process view"
+            )
         output, info = super().sample(algo, prompt_tokens, prompt_mask)
         info.pop("completed_per_sample")
         info.pop("freeze")

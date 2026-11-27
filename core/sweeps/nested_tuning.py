@@ -13,6 +13,7 @@ from pathlib import Path
 
 from omegaconf import OmegaConf
 
+from core.sweeps.configuration import prepare_run  # noqa: F401
 from .protocol import (  # noqa: F401
     EXECUTION_FIELDS,
     FAILURE_POLICIES,

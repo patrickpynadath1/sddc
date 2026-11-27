@@ -42,7 +42,7 @@ def test_gaussian_cdcd_training_and_sampling():
         points = algo.points(t, training=training)
         torch.testing.assert_close(points[0].time, expected)
     torch.testing.assert_close(
-        algo._adaptive_time(torch.tensor([0.0, 1.0])), torch.tensor([0.0, 1.0])
+        algo.time_sampler.map_time(torch.tensor([0.0, 1.0])), torch.tensor([0.0, 1.0])
     )
     cfg.sampler.steps = 2
     prompt = torch.zeros_like(mask)
