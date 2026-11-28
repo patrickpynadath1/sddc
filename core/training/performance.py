@@ -59,6 +59,12 @@ def configure_performance(module):
             if not isinstance(optimize_ddp, bool):
                 raise ValueError("compile.optimize_ddp must be a boolean")
             dynamo_config.optimize_ddp = optimize_ddp
+        elif checkpoint:
+            from torch._dynamo import config as dynamo_config
+
+            # PyTorch 2.5's DDPOptimizer rejects higher-order ops such as
+            # torch.utils.checkpoint.checkpoint (activation_checkpointing).
+            dynamo_config.optimize_ddp = False
         # Compile the backbone in place: replacing it with OptimizedModule would
         # introduce _orig_mod in checkpoints and optimizer parameter patterns.
         # Exclude inner backbones wrapped by EncoderDecoderModel so they are not

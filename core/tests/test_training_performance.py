@@ -178,6 +178,36 @@ def test_ddp_partition_workaround_keeps_model_compilation(monkeypatch):
     assert len(calls) == 1 and calls[0]['backend'] == 'inductor'
 
 
+def test_activation_checkpointing_with_compile_disables_optimize_ddp_by_default(monkeypatch):
+    from types import SimpleNamespace
+    from torch._dynamo import config as dynamo_config
+    from core.training.performance import configure_performance
+    from core.tests import networks
+
+    monkeypatch.setattr(dynamo_config, "optimize_ddp", True)
+    model = networks.token(5, 16, 8, 1, 2)
+    monkeypatch.setattr(model, "compile", lambda **kwargs: None)
+    module = SimpleNamespace(
+        algorithm=model,
+        config=SimpleNamespace(
+            training={
+                "performance": {
+                    "activation_checkpointing": True,
+                    "compile": {"enabled": True, "backend": "inductor"},
+                }
+            }
+        ),
+    )
+    configure_performance(module)
+    assert dynamo_config.optimize_ddp is False
+
+    # Explicit compile.optimize_ddp overrides the default.
+    monkeypatch.setattr(dynamo_config, "optimize_ddp", False)
+    module.config.training["performance"]["compile"]["optimize_ddp"] = True
+    configure_performance(module)
+    assert dynamo_config.optimize_ddp is True
+
+
 def test_encoder_decoder_compilation_does_not_double_compile_inner_backbone(monkeypatch):
     from types import SimpleNamespace
     from core.modifiers.encoder_decoder import EncoderDecoderModel
