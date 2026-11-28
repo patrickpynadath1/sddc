@@ -78,7 +78,7 @@ changing a boundary.
 - **Modifiers** (`core/modifiers/`): self-conditioning, block diffusion (including
   block-size mixtures and E2D2), multi-view hybrids, token feedback, variable length.
 - **Sweeps** (`core/sweeps/`): a thin layer over Ray tasks and Optuna. `prepare.py`
-  turns a Hydra multirun into a plan; `nested_tuning.py` runs each case as an outer
+  turns a Hydra multirun into a plan; `nested_tuning/` runs each case as an outer
   study over training candidates and inner per-sampler studies, selected on validation,
   then scores only the winner on the test split. Terms are defined in
   `docs/guides/experiments.md`.

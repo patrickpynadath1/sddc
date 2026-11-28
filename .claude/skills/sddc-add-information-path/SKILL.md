@@ -40,7 +40,9 @@ for what the neighbouring components accept.
 A YAML file in the group, for example `configs/information_path/noise_schedule/<name>.yaml`
 with `_target_` and arguments. Group files keep their package via a `# @package` header
 (copy one from the same folder). A hybrid view goes in `configs/information_path/hybrid_view/`
-and is selected with `information_path/hybrid_view@model.views.content=<name>`.
+(with any matching neural input projection in `configs/denoising_task/model/view_input/`)
+and is selected with `information_path/hybrid_view@algorithm.views.content=<name>`
+and `denoising_task/model/view_input@model.input.inputs.content=<name>`.
 
 ## 4. Test an independent property
 

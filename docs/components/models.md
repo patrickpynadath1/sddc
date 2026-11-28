@@ -115,13 +115,12 @@ checkpoint's keys and shapes; changing a time coordinate does not.
 
 ### Views (hybrid recipes)
 
-`model.views` lists the corrupted views, each a `DiffusionView` with its own process,
-schedule and representation, and `model.fusion` how their embeddings combine
+`algorithm.views` lists the corrupted views, each a `DiffusionView` with its own process,
+schedule and representation, while `model.input` (`MultiViewInput` in
+[`inputs.py`](../../core/models/inputs.py)) maps each view's noisy state through
+`model.input.inputs` and combines the resulting embeddings with `model.input.fusion`
 ([hybrids](../methods/hybrids.md), [`fusion.py`](../../core/modifiers/hybrid/fusion.py)).
-The views replace the input slot (`ViewsInput`); one shared transformer and one
-self-conditioning vector serve all views. A view held by the algorithm
-(`algorithm.views=`) is bound to the network at construction with
-`ModularDiT.bind_views`.
+One shared transformer and one self-conditioning vector serve all views.
 
 ## Block sublayers and depth mixing
 
@@ -175,5 +174,5 @@ codebook, so there is no second learned token table. The extra parameter cost is
 `state_dim * hidden_size`; `context_scale=unit_embedding` multiplies context by
 `sqrt(state_dim)`. This is independent of posterior self-conditioning.
 Select it with `denoising_task/model/input@model.input: revealed_context` and put the
-two views under `model.input.views` (as `replaid_hybrid` does); the continuous part is
+two views under `algorithm.views` (as `replaid_hybrid` does); the continuous part is
 the nested `continuous` slot (a linear input by default).

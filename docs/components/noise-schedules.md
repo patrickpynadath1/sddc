@@ -70,8 +70,8 @@ the quantile derivative. The finite endpoint cutoffs follow the
 uv run python main.py +experiment=gaussian_base information_path/noise_schedule=gumbel
 # For the shared single-view/hybrid assembly:
 uv run python main.py +experiment=corruption_factorial \
-  information_path/hybrid_view@model.views.content=gaussian information_path/noise_schedule=gumbel \
-  'model.views.content.schedule=${noise_schedule}'
+  information_path/hybrid_view@algorithm.views.content=gaussian information_path/noise_schedule=gumbel \
+  'algorithm.views.content.schedule=${noise_schedule}'
 ```
 
 With `learnable=true`, the existing detached CE feedback fits

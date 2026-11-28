@@ -44,13 +44,17 @@ original spherical path.
 
 ## Configuration and endpoints
 
-Use `information_path/hybrid_view@model.views.content=simplex_rank` or
-`information_path/hybrid_view@model.views.content=spherical_rank` in the corruption-factorial recipe.
-Both support the existing self-conditioning and multi-view machinery.
+Use `information_path/hybrid_view@algorithm.views.content=simplex_rank` (with
+`denoising_task/model/view_input@model.input.inputs.content=simplex_rank`) or
+`information_path/hybrid_view@algorithm.views.content=spherical_rank` (with
+`denoising_task/model/view_input@model.input.inputs.content=spherical_rank`) in
+the corruption-factorial recipe. Both support the existing self-conditioning and
+multi-view machinery.
 
 ```bash
 uv run --locked python main.py +experiment=corruption_factorial \
-  information_path/hybrid_view@model.views.content=spherical_rank --cfg job
+  information_path/hybrid_view@algorithm.views.content=spherical_rank \
+  denoising_task/model/view_input@model.input.inputs.content=spherical_rank --cfg job
 ```
 
 Defaults match the Gaussian embedding rank convention: `rank_min=0.01`,

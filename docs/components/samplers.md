@@ -42,8 +42,9 @@ uniform process:
 
 ```bash
 uv run python main.py +experiment=corruption_factorial \
-  information_path/hybrid_view@model.views.content=masked inference/sampler=dfm \
-  sampler.steps=127 sampler.final_denoise=sample
+  information_path/hybrid_view@algorithm.views.content=masked \
+  denoising_task/model/view_input@model.input.inputs.content=masked \
+  inference/sampler=dfm sampler.steps=127 sampler.final_denoise=sample
 # Replace masked with uniform for the posterior-CE uniform path.
 ```
 

@@ -23,9 +23,10 @@ change one part at a time.
 ```bash
 # One part swapped on the command line:
 uv run --locked python main.py +experiment=mdlm inference/sampler=ancestral sampler.steps=128 --cfg job
-# A hybrid view swapped (views carry an explicit package):
+# A hybrid view swapped (views and view inputs carry explicit packages):
 uv run --locked python main.py +experiment=corruption_factorial \
-  information_path/hybrid_view@model.views.content=simplex --cfg job
+  information_path/hybrid_view@algorithm.views.content=simplex \
+  denoising_task/model/view_input@model.input.inputs.content=simplex --cfg job
 ```
 
 A group override selects a file (`inference/sampler=ancestral` →

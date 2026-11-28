@@ -12,8 +12,8 @@ checkpoint rather than clipping them at the general model default.
 
 | Recipe part | Config | Component |
 |---|---|---|
-| Gaussian view | `hybrid_view@model.input.views.content: learned_log_snr_gaussian` | Gaussian process, `LinearLogSNRSchedule` (learned endpoints), the recipe's embedding representation |
-| Reveal view | `hybrid_view@model.input.views.revealed: forced_target_mask` | `AbsorbingProcess` with the `ForcedTargetMask` proposal, keep rate `1 - u` (`LogLinear`, `epsilon: 0`) |
+| Gaussian view | `hybrid_view@algorithm.views.content: learned_log_snr_gaussian` | Gaussian process, `LinearLogSNRSchedule` (learned endpoints), the recipe's embedding representation |
+| Reveal view | `hybrid_view@algorithm.views.revealed: forced_target_mask` | `AbsorbingProcess` with the `ForcedTargetMask` proposal, keep rate `1 - u` (`LogLinear`, `epsilon: 0`) |
 | Model input | `model/input@model.input: revealed_context` | `RevealedContextInput`: linear continuous input plus clean context at revealed positions |
 | Time sampler | `time_sampler: piecewise_importance`, `algorithm.adaptive_time_views: [0, 1]` | `PiecewiseImportanceTimeSampler`: stratified uniform draws, inverse-CDF quantile map, proposal density, variance surrogate |
 | Parameterization | `parameterization: gaussian_prior` | Gaussian-prior correction on the Gaussian view (`prior_view: 0`) |
@@ -45,8 +45,8 @@ apply the special learning rate to the codebook and clock without decay.
 
 Native checkpoints include model, representation, schedule endpoints, importance
 clock and EMA. The former `RePlaidHybrid` class stored the shared clock under both
-views (`model.input.views.{0,1}.schedule.clock.*`); now the endpoints are
-`model.input.views.0.schedule.{gamma_min,gamma_delta_raw}` and the bin logits
+views (`model.input.views.{0,1}.schedule.clock.*`); now the endpoints live under
+`views.0.schedule.{gamma_min,gamma_delta_raw}` and the bin logits under
 `time_sampler.clock_logits`. Loading migrates such checkpoints automatically
 (`core.training.legacy_checkpoints.migrate_legacy_checkpoint`): it renames the keys,
 drops the duplicate and reorders EMA and optimizer state. Saved run configs naming

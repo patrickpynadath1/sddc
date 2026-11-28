@@ -64,7 +64,7 @@ For a hybrid, keep its shared sampling loop and select the update on its Gaussia
 view (replace `first` with that view's name):
 
 ```text
-model.views.first.update._target_=core.samplers.hybrid_updates.GaussianPosteriorUpdate
+algorithm.views.first.update._target_=core.samplers.hybrid_updates.GaussianPosteriorUpdate
 ```
 
 `GaussianProcess.reverse_posterior` owns the bridge mathematics. Both callers

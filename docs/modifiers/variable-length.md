@@ -57,7 +57,8 @@ uv run python main.py +experiment=insertion_hybrid task=text8
 
 # The same modifier and sampler, with a spherical content process.
 uv run python main.py +experiment=insertion_continuous task=text8 \
-  information_path/hybrid_view@model.views.content=spherical
+  information_path/hybrid_view@algorithm.views.content=spherical \
+  denoising_task/model/view_input@model.input.inputs.content=spherical
 ```
 
 The presets reuse `HybridDiffusion` for the content assembly and install

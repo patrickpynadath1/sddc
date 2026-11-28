@@ -6,7 +6,8 @@ Sections 3–4 and Appendix C. It does not replace the geodesic `spherical` view
 
 ## Information path
 
-Select `information_path/hybrid_view@model.views.content=vmf` in a composed recipe. The view uses
+Select `information_path/hybrid_view@algorithm.views.content=vmf` together with
+`denoising_task/model/view_input@model.input.inputs.content=vmf` in a composed recipe. The view uses
 learnable unit-normalized token embeddings and
 
 ```
@@ -19,8 +20,8 @@ prior is uniform on the sphere. Time 0 has finite concentration, not a point mas
 terminal token decoding completes generation. The default is dimension 512 and
 kappa_max 250; the paper uses 15 for Sudoku and 250 for its language tasks.
 When changing the concentration, set **both**
-`model.views.content.process.kappa_max` and
-`model.views.content.schedule.kappa_max` (the latter cannot exceed the table).
+`algorithm.views.content.process.kappa_max` and
+`algorithm.views.content.schedule.kappa_max` (the latter cannot exceed the table).
 When changing dimension, also update the representation's state and embedding dimensions.
 
 The forward kernel samples the radial cosine by interpolated inverse CDF and a

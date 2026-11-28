@@ -65,13 +65,14 @@ Train the default Sudoku recipe with self-conditioning:
 ```bash
 uv run --locked python main.py +experiment=gidd_corruption \
   self_conditioning.enabled=true \
-  model.views.content.schedule.p_uniform=0.2 \
-  model.views.content.schedule.gamma=1.0
+  algorithm.views.content.schedule.p_uniform=0.2 \
+  algorithm.views.content.schedule.gamma=1.0
 ```
 
 The [preset](../../configs/experiment/gidd_corruption.yaml) inherits the common
 corruption-factorial training configuration. To compose this information path
-into another hybrid recipe, select `information_path/hybrid_view@model.views.content=gidd`.
+into another hybrid recipe, select `information_path/hybrid_view@algorithm.views.content=gidd`
+and `denoising_task/model/view_input@model.input.inputs.content=gidd`.
 Task configuration remains separate from the corruption choice.
 
 Implementation: [schedule](../../core/noise_schedules/gidd.py),

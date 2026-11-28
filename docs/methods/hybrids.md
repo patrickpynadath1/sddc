@@ -20,14 +20,18 @@ uv run python main.py +experiment=hybrid
 
 # Spherical + uniform
 uv run python main.py +experiment=hybrid \
-  information_path/hybrid_view@model.views.first=spherical \
-  information_path/hybrid_view@model.views.second=uniform \
+  information_path/hybrid_view@algorithm.views.first=spherical \
+  denoising_task/model/view_input@model.input.inputs.first=spherical \
+  information_path/hybrid_view@algorithm.views.second=uniform \
+  denoising_task/model/view_input@model.input.inputs.second=uniform \
   model.time.coordinate=negative_log_keep
 
 # Simplex + Gaussian
 uv run python main.py +experiment=hybrid \
-  information_path/hybrid_view@model.views.first=simplex \
-  information_path/hybrid_view@model.views.second=gaussian
+  information_path/hybrid_view@algorithm.views.first=simplex \
+  denoising_task/model/view_input@model.input.inputs.first=simplex \
+  information_path/hybrid_view@algorithm.views.second=gaussian \
+  denoising_task/model/view_input@model.input.inputs.second=gaussian
 ```
 
 Available view presets: `masked`, `uniform`, `gaussian`, `simplex`, `spherical`, and `blurring`. These are composable component recipes, not claims of paper-equivalent training results. Change a view's schedule, representation, time map, or update directly in configuration. The default fusion sums model embeddings; each representation has a configurable scale. All views must agree on token vocabulary, sequence layout, and transformer hidden size.
@@ -44,13 +48,14 @@ zero excludes it and one leaves it unchanged. For CADD-style input gating:
 
 ```yaml
 model:
-  fusion:
-    _target_: core.modifiers.hybrid.fusion.GatedFusion
-    mask_index: ${token_space.mask_index}
-    discrete_view: 0
-    weights:
-      - {masked: 1, revealed: 1}  # discrete input everywhere
-      - {masked: 1, revealed: 0}  # continuous input only while masked
+  input:
+    fusion:
+      _target_: core.modifiers.hybrid.fusion.GatedFusion
+      mask_index: ${token_space.mask_index}
+      discrete_view: 0
+      weights:
+        - {masked: 1, revealed: 1}  # discrete input everywhere
+        - {masked: 1, revealed: 0}  # continuous input only while masked
 ```
 
 The example assumes view order `[discrete, continuous]`. For the default hybrid
@@ -112,7 +117,7 @@ The imported 20,000-step Sudoku Hard CANDI checkpoint solved 1,566/2,000 puzzles
 
 A separate fresh 2,000-step standard-masking run solved 746/2,000 (37.3%), with 89.74% token accuracy and mean 9.1495 NFE. A fresh 2,000-step uniform-plus-simplex run solved 237/2,000 (11.85%) with 82.87% token accuracy and 181 NFE. These short checks demonstrate trainability and generation; they are not converged benchmarks. See [recorded results](../validation/reproduction-results.md).
 
-Sources: [modifier](../../core/modifiers/hybrid/), [representations](../../core/representations/noisy_inputs.py), [updates](../../core/samplers/hybrid_updates.py), [view configurations](../../configs/information_path/hybrid_view/).
+Sources: [modifier](../../core/modifiers/hybrid/), [inputs](../../core/models/inputs.py), [updates](../../core/samplers/hybrid_updates.py), [view configurations](../../configs/information_path/hybrid_view/), [view input configurations](../../configs/denoising_task/model/view_input/).
 
 ## EB for masked hybrids
 
