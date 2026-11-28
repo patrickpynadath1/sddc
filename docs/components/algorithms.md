@@ -55,8 +55,9 @@ schedule has additional gradient semantics (`training_coefficients`,
 `observe_terms`); it is not interchangeable with a buffer-fitted adaptive clock.
 RePlaid and the REPLAiD hybrid have no algorithm class: they are presets over
 `gaussian_diffusion` and `hybrid_diffusion` whose components use the optional
-capabilities listed in the `HybridDiffusion` docstring (time draws, proposal
-densities, `ObjectiveResult`, logit corrections, row routing, `corrupt_all`).
+capabilities coordinated by [`DiffusionAlgorithm`](../../core/algorithms/diffusion.py)
+(time draws, proposal densities, `ObjectiveResult`, logit corrections, row routing,
+`corrupt_all`).
 
 ## Extending
 

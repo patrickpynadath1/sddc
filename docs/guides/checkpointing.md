@@ -45,7 +45,8 @@ including checkpoints trained with `training.ema=0`. When the configured module
 has EMA enabled, loading rejects missing EMA state rather than silently falling
 back. With `training.ema=0`, there is no EMA object and evaluation uses raw weights
 even if `evaluation.use_ema=true`; select false explicitly to make that intent clear. Native state dicts are loaded
-strictly, and EMA loading validates parameter counts/shapes. `results.json`
+strictly, and EMA state is name-keyed (with legacy positional fallback for older
+checkpoints) and validates parameter names and shapes. `results.json`
 records the checkpoint path and whether EMA weights were used under `weights`.
 
 Strict parameter loading cannot see parameter-free choices such as the noise
@@ -62,6 +63,15 @@ Run configs and checkpoints saved by a family class that has since become a pres
 from the preset, keeping the saved task, data, trainer, evaluation and sampler
 settings, and the loader renames moved state keys and migrates the checkpoint's
 saved config before the recipe check ([legacy checkpoints](../../core/training/legacy_checkpoints.py)).
+
+To convert older pre-refactor checkpoints (`model.views.*`, `CDCDTimeMap`,
+positional EMA, or legacy `RePlaid*` classes) offline into the current native
+format, use [`scripts/migrate_checkpoint.py`](../../scripts/migrate_checkpoint.py):
+
+```bash
+uv run --locked python scripts/migrate_checkpoint.py /path/to/old.ckpt \
+  --output /path/to/migrated.ckpt --verify
+```
 
 ## Import supported legacy weights
 

@@ -106,14 +106,15 @@ changing the model, and changing an input slot does not require changing the sam
 ## One algorithm path
 
 Every diffusion family trains and predicts through
-[`HybridDiffusion`](../../core/modifiers/hybrid/training.py) with one or more
-`DiffusionView`s. The family classes (`MDLM`, `GaussianDiffusion`, `SeddAbsorb`,
+[`DiffusionAlgorithm`](../../core/algorithms/diffusion.py) (`HybridDiffusion` is a
+compatibility alias) with one or more `DiffusionView`s owned under `algorithm.views`.
+The family classes (`MDLM`, `GaussianDiffusion`, `SeddAbsorb`,
 `UniformDiffusion`, `SimplexDiffusion`, `SphericalFlowMatching`, `BlurringDiffusion`,
 ...) are recipes on that path: they hold
 their view(s) (`OneViewAlgorithm`) and override only what genuinely differs, through
 three hooks (`_corrupt`, `_objective`, `_observe`) and their `prediction_kind` /
 `prediction_pathway`. Some recipes need no class at all: RePlaid and the REPLAiD
-hybrid are presets over `GaussianDiffusion` and `HybridDiffusion` whose components
+hybrid are presets over `GaussianDiffusion` and `DiffusionAlgorithm` whose components
 declare optional capabilities (time draws and proposal densities, `ObjectiveResult`
 terms, logit corrections, routed self-conditioned rows) that the shared loss uses.
 Autoregressive models stay separate (causal KV-cache path).

@@ -64,7 +64,8 @@ not globally rank-linear in the endpoint ramps. For full-range linear rank, set
 `rank_min=0`, `rank_max=0.5`, and `endpoint_width=0`; endpoint slopes then depend
 on the finite lookup resolution. Defaults use 8193 grid points and (spherical)
 256 quadrature nodes. Tables are module buffers and follow device/checkpoint moves.
-AdaptiveTimeMap can wrap either rank base through the existing view time_map.
+`CDCDTimeSampler` can wrap either rank base through the existing view `time_map`
+(`information_path/time_map=cdcd`).
 
 ## Verification
 

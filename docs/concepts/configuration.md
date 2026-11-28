@@ -81,9 +81,10 @@ commands. Hydra merges dictionary overrides, whereas replacing the frontier axes
 list replaces that list as a whole. Use `+` to add absent fields, `++` to add or
 replace, and `~` to remove a config field/group when appropriate.
 
-Default artifacts are under `core/outputs/`, with dataset caches under
-`core/data_cache/`. These are storage conventions, not code dependencies. Existing
-cache symlinks are supported; clean clones do not contain the cached contents.
+Default single-run outputs are under `core/outputs/`, while dataset caches default to
+`$SDDC_STORAGE_ROOT/data_cache` (`~/.cache/sddc/data_cache`). These are storage
+conventions, not code dependencies; clean clones do not contain cached datasets or
+run artifacts.
 
 ## Adding a config
 

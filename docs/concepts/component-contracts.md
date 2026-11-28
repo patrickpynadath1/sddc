@@ -1,9 +1,11 @@
 # Component contracts
 
-Contracts currently use explicit constructor arguments, conventions, and runtime
-validation. The attempted strict-typing migration was reverted. Tensor annotations
-or dataclasses in particular modules do not imply a project-wide static guarantee
-that arbitrary Hydra selections are compatible.
+Contracts use explicit constructor arguments, declared capabilities, and strict
+runtime validation (`IncompatibleRecipeError` in [`core/contracts.py`](../../core/contracts.py)).
+Tensor annotations or dataclasses in particular modules do not imply a project-wide
+static guarantee that arbitrary Hydra selections are compatible; incompatible
+recipe, sampler, or modifier combinations are rejected at construction or attachment
+time with an actionable error.
 
 ## Common tensor meanings
 

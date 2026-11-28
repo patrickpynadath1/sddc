@@ -7,7 +7,7 @@ Hydra configs, laid out like a recipe ([docs/concepts/recipe.md](../docs/concept
 | Folder | What it holds | Groups |
 | --- | --- | --- |
 | `information_path/` | how tokens are represented and corrupted | `representation`, `process`, `noise_schedule`, `token_space`, `time_map`; the hybrid views `hybrid_view` and the sweep pieces built from them (`content_view`, `discrete_view`, `gaussian_state`, `path_schedule`) |
-| `denoising_task/` | what the network predicts and how it is trained | `algorithm`, `model` (with `input/` and `output/` slots), `parameterization`, `prediction`, `objective`, `time_sampler`; model variants `block`, `block_sublayer`, `depth_mixing`; DUO's `curriculum` and `calibration` |
+| `denoising_task/` | what the network predicts and how it is trained | `algorithm`, `model` (with `input/`, `view_input/` and `output/` slots), `parameterization`, `prediction`, `objective`, `time_sampler`; model variants `block`, `block_sublayer`, `depth_mixing`; DUO's `curriculum` and `calibration` |
 | `inference/` | how a trained model generates | `sampler`, `inference_policies` (the per-sampler tuning spaces of a sweep), `generation_order`, `evaluator`, `frontier` |
 | `modifiers/` | switches that cut across the three parts | `sc` and `feedback` (self-conditioning), `variable_length` |
 | `training/` | the training loop | `datamodule`, `callback`, `lr_scheduler`, `strategy` |

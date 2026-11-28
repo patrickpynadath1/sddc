@@ -158,16 +158,25 @@ no direct parameter gradients from that consumer call, not a separate model
 held fixed over the entire training run: both passes share current weights.
 
 A producer-only branch cannot learn through a zero-initialized SC projection.
-For hybrid/single-view models, `model.conditioning_initialization=identity`
+For `ModularDiT` recipes, `model.self_conditioning.initialization=identity`
 provides an initially active projection. Compare initialization as well as
 routing when interpreting results against zero-initialized baselines.
 
-### Compilation
+### Compilation and activation checkpointing
 
-The shared runner enables `compile: true` by default, including for older queued
-configs that omit the field. Each transformer block uses in-place
-`Module.compile(dynamic=False)` with PyTorch's default Inductor backend. This
-preserves parameter identities and checkpoint keys, including for resumed
-training and EMA. It applies to training and generation; set `compile: false`
-for eager execution. Already-running workers retain their execution mode until
-their job ends; newly started Ray workers pick up the runner setting.
+Opt-in execution optimizations live under `training.performance`
+([performance.py](../../core/training/performance.py)) and are disabled by default:
+
+- `training.performance.compile.enabled=true` compiles the backbone in place
+  (`backend=inductor`, `mode=default`, `dynamic=true`, `fullgraph=false` by default),
+  preserving parameter names, EMA keys, and checkpoint layout. Set
+  `training.performance.compile.objective=true` to also compile
+  `UniformDiffusionObjective`.
+- `training.performance.activation_checkpointing=true` checkpoints transformer block
+  executions (`DiffusionBlocks`, `EncoderDecoderModel`, `TokenFeedbackBlocks`, and
+  `DepthMixingBlocks`). When combined with `compile.enabled=true`,
+  `torch._dynamo.config.optimize_ddp` is automatically set to `False` (unless
+  `training.performance.compile.optimize_ddp` is set explicitly) so PyTorch's DDP
+  graph partitioner does not reject higher-order checkpoint ops.
+- `training.performance.hidden_only_bootstrap=true` skips the unused vocabulary
+  projection during hidden-state self-conditioning bootstrap passes.

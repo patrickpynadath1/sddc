@@ -13,6 +13,7 @@ generation grid or introduce an importance correction.
 | --- | --- |
 | `antithetic` | UniformTimeSampler; bounded uniform draws, optionally stratified |
 | `discrete` | Wraps a base sampler and rounds onto positive D3PM steps |
+| `cdcd` | CDCDTimeSampler; learned monotone piecewise-linear inverse CDF (CDCD Appendix A) |
 | `loss_derivative` | Fitted inverse-CDF training-time sampler, used by simplex and compatible view/insertion assemblies |
 | `adaptive_allocation` | RePlaid reconstruction/diffusion allocation plus stratified times |
 | `piecewise_importance` | Learned piecewise-constant importance density for adaptive-time views (REPLAiD hybrid) |
@@ -31,6 +32,14 @@ sampling under the same selector.
 the objective and sampler step counts must describe the same D3PM construction.
 
 ## Adaptive distributions
+
+[CDCDTimeSampler](../../core/time_sampling/cdcd.py) (`cdcd`, also available as a
+per-view time map via `information_path/time_map=cdcd`) fits a monotone
+piecewise-linear inverse CDF over time from detached per-example cross-entropy
+observations using momentum-smoothed bin updates (CDCD Appendix A.1–A.4). It
+defaults to `adaptive=false`; when enabled, observations are gathered across
+distributed ranks during training only, and fitted buffers are checkpointed and
+reused by inference grids.
 
 [LossDerivativeTimeSampler](../../core/time_sampling/loss_derivative.py) defaults
 to `adaptive=false`. When enabled, it collects detached masked losses, gathers

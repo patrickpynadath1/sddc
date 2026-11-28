@@ -5,10 +5,11 @@ A hybrid maintains independent noisy views of the **same clean tokens**. Each vi
 The responsibilities are:
 
 - **Process:** corrupt a clean representation and produce a prior state; own transition mathematics.
-- **Representation:** encode clean tokens, map noisy states into transformer embeddings, and map the shared token posterior into a clean-state mean where needed.
+- **Representation:** encode clean tokens and map the shared token posterior into a clean-state mean where needed.
+- **View input slot (`model.input.inputs`):** map each view's noisy state into transformer hidden vectors ([`core/models/inputs.py`](../../core/models/inputs.py)).
 - **Schedule and time map:** convert global time into local corruption coefficients.
 - **Sampler update:** advance its own state using the process and the shared token posterior.
-- **Hybrid modifier:** orchestrate corruption, embedding fusion, prediction, and the training objective.
+- **Hybrid algorithm (`DiffusionAlgorithm`):** orchestrate corruption, prediction, and the training objective over `algorithm.views`.
 
 `DiffusionView` stores these components and registers their trainable parameters/buffers. It has no process-specific execution logic. There are no discrete/Gaussian/simplex branch adapter classes.
 
@@ -93,7 +94,7 @@ Training masking intentionally corrects a historical bug: selected positions alw
 
 Every branch must consume a clean-token posterior. Uniform branches therefore use `PosteriorUniformProcess`, not the plug-in uniform transition. The framework rejects plug-in branches; see [discrete diffusion](discrete-diffusion.md) for why the mathematics differs.
 
-The default objective is token CE; the [REPLAiD hybrid](replaid-hybrid.md) recipe selects the `hybrid_elbo` likelihood objective. A new process implements `corrupt_state(clean, coefficients, corruption_mask)` and `prior_state(clean, coefficients)`; its representation implements `encode`, `clean_state`, `to_model_embedding`, and `clean_embedding`. Its update is a callable in the sampler layer. This allows composition without editing the modifier's training/model code.
+The default objective is token CE; the [REPLAiD hybrid](replaid-hybrid.md) recipe selects the `hybrid_elbo` likelihood objective. A new process implements `corrupt_state(clean, coefficients, corruption_mask)` and `prior_state(clean, coefficients)`; its representation implements `encode`, `posterior_mean`, and `decode`; its neural view input slot in [`core/models/inputs.py`](../../core/models/inputs.py) maps noisy states into transformer embeddings; and its update is a callable in the sampler layer. This allows composition without editing the algorithm's training/model code.
 
 Processes can expose `observed_tokens(state)` for exact clean observations, as absorbing corruption does. The modifier applies that constraint regardless of view order. Uniform observations are not treated as clean commitments. Gaussian schedule/representation compatibility is checked at construction.
 

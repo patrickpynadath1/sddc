@@ -43,9 +43,10 @@ on two puzzles, and saves checkpoints. It tests execution, not generation qualit
 The task can generate its own small dataset cache; no pretrained model is needed.
 
 The run directory contains the resolved `config.yaml`, CSV metrics, and
-`checkpoints/last.ckpt`. Data caches default to `core/data_cache/`; outputs default
-to `core/outputs/`. Both paths are ignored by Git and may be symlinks to another
-storage volume. Neither symlink target is part of the repository.
+`checkpoints/last.ckpt`. Data caches default to `$SDDC_STORAGE_ROOT/data_cache`
+(`~/.cache/sddc/data_cache`); single-run outputs default to `core/outputs/`. Both
+locations are outside Git tracking and may be overridden or symlinked to another
+storage volume.
 
 ## Evaluate the saved model
 
