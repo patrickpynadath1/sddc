@@ -6,10 +6,12 @@ corrupted, what the network predicts and how it is trained, and how it is sample
 Swap one part, keep the rest fixed, and compare under the same training budget, with
 every hyperparameter selected on validation data and the test split used once.
 
-It is the code behind the blog post
-[Some design choices in a diffusion language model](https://patrickpynadath1.github.io/blog/diffusion-lm-design-choices).
-Each experiment in the post is a [worked example](experiments/README.md) here that you
-can rerun.
+It is the code behind the blog posts
+[Some DLM Design Choices](https://patrickpynadath1.github.io/blog/diffusion-lm-design-choices/)
+(an overview of the modular design space) and
+[Beyond Discrete vs. Continuous: Input Reliability in Diffusion Language Models](https://patrickpynadath1.github.io/blog/beyond-discrete-vs-continuous/)
+(an empirical study ablating self-conditioning and hybrids across 14 recipes).
+Reproducible sweeps live under [`experiments/`](experiments/README.md).
 
 ## What is in it
 
@@ -30,18 +32,18 @@ running each family with each sampler and modifier.
 
 ## Worked examples
 
-| Question from the post | Example | GPU hours |
+| Question | Example | GPU hours |
 | --- | --- | --- |
 | Is self-conditioning just a deeper network? | [sc-vs-depth](experiments/sc-vs-depth/) | ~110 |
 | Does self-conditioning change how the model should be sampled? | [sc-sampler-choice](experiments/sc-sampler-choice/) | none (reads sc-vs-depth's runs) |
 | Does the tokenizer change the picture? | [tokenizer-ladder](experiments/tokenizer-ladder/) | ~195 |
 | How do learned noise schedules spend training? | [continuous-schedules](experiments/continuous-schedules/) | ~125 |
 | Block diffusion: scale the encoder or the decoder? | [block-encoder-decoder](experiments/block-encoder-decoder/) | ~245 |
+| How does self-conditioning interact with hybrids? | [hybrid-sc](experiments/hybrid-sc/) | see README |
 
-Each example has its sweep, the exact evaluation splits, the numbers we got
-(`expected.csv`), an analysis script that rebuilds the post's tables, and a README with
-the protocol and how a rerun can differ. A CPU test runs one tiny case of each end to
-end.
+Each example has its sweep, evaluation splits, reference numbers
+(`expected.csv` where available), an analysis script, and a README with
+the protocol. A CPU test runs one tiny case end to end.
 
 ## Install
 

@@ -1,10 +1,10 @@
 # Worked examples
 
-Each directory answers one question from the blog post
-[Some design choices in a diffusion language model](https://patrickpynadath1.github.io/blog/diffusion-lm-design-choices)
-with the codebase: the sweep that runs it, the evaluation protocol, the numbers we got, and
-the analysis that turns run outputs into the post's tables. Rerunning an example should
-give numbers close to ours. Most cells are a single training seed, so expect seed noise.
+Each directory is a reproducible sweep built with the framework described in
+[Some DLM Design Choices](https://patrickpynadath1.github.io/blog/diffusion-lm-design-choices/)
+(see also [Beyond Discrete vs. Continuous: Input Reliability in Diffusion Language Models](https://patrickpynadath1.github.io/blog/beyond-discrete-vs-continuous/)):
+the sweep that runs it, the evaluation protocol, reference numbers where available, and
+the analysis script. Most cells are a single training seed, so expect seed noise.
 
 | Example | Question | Sweep |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ give numbers close to ours. Most cells are a single training seed, so expect see
 | [tokenizer-ladder](tokenizer-ladder/) | Does the tokenizer change the picture? | `+sweep=tokenizer_ladder` |
 | [continuous-schedules](continuous-schedules/) | How do learned (CDCD) noise schedules spend training? | `+sweep=continuous_schedules` |
 | [block-encoder-decoder](block-encoder-decoder/) | Block diffusion: scale the encoder or the decoder? | `+sweep=block_encoder_decoder` |
-| [hybrid-sc](hybrid-sc/) | Does a discrete view change what self-conditioning does to continuous paths? (new; no published numbers) | `+sweep=hybrid_sc` |
+| [hybrid-sc](hybrid-sc/) | Does a discrete view change what self-conditioning does to continuous paths? | `+sweep=hybrid_sc` |
 
 ## Running an example
 
