@@ -31,7 +31,7 @@ No preset is a request to submit a job to Ray.
 | `gidd_elbo` | [GIDD](https://proceedings.mlr.press/v267/von-rutte25a.html): mask/uniform mixture with composed ELBO. `gidd_corruption` is the CE baseline. Neither is dynamic GIDD+. |
 | `candi_hybrid` | CANDI masked/Gaussian hybrid with mask-dependent fusion and rank calibration. |
 | `cadd` | [CADD-style](https://arxiv.org/abs/2510.01329) gated Gaussian/masked hybrid. YAML records missing dropout, sharing/detachment and schedule/sampler alignment. |
-| `cdcd` | [CDCD-style](https://arxiv.org/abs/2211.15089): learned embedding Gaussian CE and adaptive clock; adaptation machinery differs from the paper. |
+| `cdcd` | [CDCD-style](https://arxiv.org/abs/2211.15089): learned embedding Gaussian CE, adaptive clock, and expected-embedding SC; adaptation machinery differs from the paper. |
 | `flm_gaussian` | [FLM-style](https://arxiv.org/abs/2602.16813): Gaussian one-hot linear flow and error-based clock; finite calibration bounds and local conditioning differ. |
 | `langflow` | [LangFlow-style](https://arxiv.org/abs/2604.11748): embedding Gaussian CE, Gumbel clock, expected-embedding SC. Normalization, conditioning and architectural details still differ. |
 | `simplex` | [Simplex Diffusion Models](https://arxiv.org/abs/2609.35553): Dirichlet bridge construction, CE and churn. Not Dirichlet Flow Matching or SSD-LM. |
