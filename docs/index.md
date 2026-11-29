@@ -20,17 +20,6 @@ self-conditioning, multiple views, insertion/deletion, and block diffusion affec
 these choices. Compatible component composition is the goal; arbitrary combinations
 are not guaranteed to be mathematically valid.
 
-## Worked examples
-
-The five [worked examples](../experiments/README.md) reproduce the results of the blog
-post [Some design choices in a diffusion language model](https://patrickpynadath1.github.io/blog/diffusion-lm-design-choices),
-one per question: [SC vs depth](../experiments/sc-vs-depth/README.md),
-[SC and sampler choice](../experiments/sc-sampler-choice/README.md),
-[the tokenizer ladder](../experiments/tokenizer-ladder/README.md),
-[continuous schedules](../experiments/continuous-schedules/README.md) and
-[block diffusion: encoder or decoder](../experiments/block-encoder-decoder/README.md).
-Each holds its sweep, evaluation splits, expected numbers and analysis.
-
 ## Start here
 
 - [Getting started](getting-started.md): install with uv and run a CPU smoke test.

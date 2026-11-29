@@ -1,4 +1,4 @@
-# Worked examples
+# Experiments
 
 Each directory is a reproducible sweep built with the framework described in
 [Some DLM Design Choices](https://patrickpynadath1.github.io/blog/diffusion-lm-design-choices/)

@@ -37,7 +37,7 @@ No preset is a request to submit a job to Ray.
 | `simplex` | [Simplex Diffusion Models](https://arxiv.org/abs/2609.35553): Dirichlet bridge construction, CE and churn. Not Dirichlet Flow Matching or SSD-LM. |
 | `spherical_flow_matching` | [S-FLM](https://arxiv.org/abs/2605.11125) geodesic sphere path and tangent integration. Not every paper architecture/velocity approximation. |
 | `spherical_vmf` | [vMF spherical flows](https://arxiv.org/abs/2605.05629), with predictor-corrector inference. Paper classifier/damping details differ. |
-| `replaid` | [RePlaid](https://arxiv.org/abs/2605.18530): learned embeddings and schedule, reconstruction/diffusion/prior terms. No separate original-PLAID preset. |
+| `replaid`, `replaid_hybrid` | [RePlaid](https://arxiv.org/abs/2605.18530): learned embeddings and schedule, reconstruction/diffusion/prior terms (`replaid_hybrid` pairs the Gaussian view with a forced-target absorbing view over a shared learned clock). No separate original-PLAID preset. |
 | `blurring_diffusion` | Token-CE language adaptation of [Blurring Diffusion](https://arxiv.org/abs/2209.05557). |
 | `llada_style` | [LLaDA-style](https://arxiv.org/abs/2502.09992) masked training with local DiT and ancestral decoding. |
 | `ardm_style` | Basic absorbing order-agnostic [ARDM-style](https://arxiv.org/abs/2110.02037) construction, without upscaling/adaptive-budget machinery. |
@@ -51,7 +51,7 @@ representation or schedule using the same Hydra groups as other experiments.
 | Experiment | Construction and limits |
 | --- | --- |
 | `blockgen_masked`, `blockgen_uniform` | [BlockGen fixed-block baselines](../methods/blockgen.md): CE masking or plug-in uniform ELBO; no ARPC. |
-| `bd3lm` | [Block diffusion](https://arxiv.org/abs/2503.09573) with clean prefix, configurable `block_diffusion.block_size`, and ancestral sampling. No claim to the optimized paper schedules. |
+| `bd3lm`, `e2d2` | [Block diffusion](https://arxiv.org/abs/2503.09573) with clean prefix, configurable `block_diffusion.block_size`, and ancestral sampling (`e2d2` adds the encoder-decoder split over `bd3lm` with a local DiT backbone). No claim to the optimized paper schedules or Qwen3 model. |
 | `eb_masked` | [Entropy-bounded unmasking](https://arxiv.org/abs/2505.24857) on MDLM. This changes inference, not training. |
 | `flexmdm_style` | [FlexMDM-inspired](https://arxiv.org/abs/2509.01025) masked insertion. Hazard-weighted masked CE + expected-count loss; optional independent gap-token auxiliary. See [insertion policies](../methods/insertion.md) for sampling limits. |
 

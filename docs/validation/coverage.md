@@ -50,7 +50,7 @@ through `core.sweeps.prepare` and `core.sweeps.nested_tuning` only. Nested-tunin
 resume without retraining, protocol and checkpoint pinning, resumed-search
 seeding, failure handling and per-case Ray resources. Full nested cases (GPU
 training workers, validation-only inference selection, final evaluation) produced
-the worked examples' runs.
+the reproducible experiment runs.
 
 ## Methods and tasks
 

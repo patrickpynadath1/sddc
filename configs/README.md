@@ -13,8 +13,8 @@ Hydra configs, laid out like a recipe ([docs/concepts/recipe.md](../docs/concept
 | `training/` | the training loop | `datamodule`, `callback`, `lr_scheduler`, `strategy` |
 | `task/`, `data/` | tasks, task suites (`task/battery/`) and dataset settings | |
 | `experiment/` | full recipe presets: `+experiment=mdlm` | |
-| `sweep/` | one sweep per worked example plus general method sweeps; `common.yaml` holds their shared protocol | |
-| `ablation_path/`, `ladder_recipe/` | the arms the worked-example sweeps compare | |
+| `sweep/` | reproducible experiment sweeps plus general method sweeps; `common.yaml` holds their shared protocol | |
+| `ablation_path/`, `ladder_recipe/` | the arms the experiment sweeps compare | |
 
 A group's path is how you select it; its config key stays short:
 

@@ -1,7 +1,7 @@
 # Recorded reproduction and pilot results
 
 These are measurements recorded on earlier versions of this code, before the
-networks moved onto `ModularDiT`, not newly rerun benchmarks. The worked examples in
+networks moved onto `ModularDiT`, not newly rerun benchmarks. The sweeps in
 [`experiments/`](../../experiments/README.md) are the current, rerunnable results. Unless noted,
 Sudoku evaluations use the 48,000/2,000 hard split (data seed 42), run/evaluation
 seed 1, and all 2,000 validation puzzles. Cell accuracy includes answer-format

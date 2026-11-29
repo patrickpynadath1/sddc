@@ -17,16 +17,18 @@ A prompt mask fixes tokens regardless of whether they appear in a training loss.
 | `sampler` | Intended process / policy |
 | --- | --- |
 | `ancestral` | Absorbing posterior reverse steps |
-| `entropy_bounded` | Absorbing entropy-bounded commitments |
+| `entropy_bounded`, `parallel_entropy_bounded` | Absorbing or general view-path entropy-bounded commitments |
 | `analytic` | SEDD absorbing-score analytic transition |
 | `uniform_ancestral`, `uniform_entropy_bounded` | Uniform plug-in or posterior transition with matching predictor/process |
 | `dfm` | Sampled-endpoint CTMC updates for masked or posterior-uniform mixture paths |
 | `euler`, `heun`, `ode` | Gaussian posterior-derived velocity integration |
 | `gaussian_ddpm` | Stochastic Gaussian reverse posterior steps |
-| `spherical` | Posterior-derived spherical tangent flow |
+| `spherical`, `vmf_predictor_corrector` | Posterior-derived spherical tangent flow and vMF predictor-corrector |
 | `simplex` | Dirichlet bridge sampling, optional churn/guidance |
 | `blur_ancestral` | Spectral blurring reverse updates |
-| `hybrid`, `hybrid_entropy_bounded` | Shared posterior feeding multiple branch updates |
+| `hybrid`, `hybrid_entropy_bounded`, `masked_hybrid_entropy_bounded`, `revealed_hybrid` | Shared posterior feeding multiple branch updates (including CANDI/masked EB and revealed-state hybrids) |
+| `insertion`, `insertion_entropy_bounded` | Variable-length token insertion (ancestral or confidence-ranked EB) |
+| `composed`, `entropy_churn`, `forward_resampling` | Shared view-path reverse, remasking/churn, and forward-renoising policies |
 | `autoregressive`, `permuted_autoregressive` | Incremental causal decoding with KV cache |
 
 See [configs](../../configs/inference/sampler/) and [implementations](../../core/samplers/).
