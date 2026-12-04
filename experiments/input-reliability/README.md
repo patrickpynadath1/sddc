@@ -68,3 +68,7 @@ uv run --locked python scripts/analysis/sudoku_hint_ladder.py run SPEC.json OUT_
 uv run --locked python scripts/analysis/sudoku_hint_ladder.py summary OUT_DIR
 uv run --locked python scripts/analysis/sudoku_ladder_report.py OUT_DIR/summary.json SPEC.json
 ```
+
+## Learned CDCD clock diagnostics
+
+To inspect the learned CDCD clocks (`t = clock(u)`, loss linearity in `u`, and nearest-codeword corruption along `u`) on trained continuous or hybrid checkpoints, use `scripts/analysis/cdcd_schedule_report.py` (`schedule_case`) and `scripts/analysis/cdcd_corruption_report.py` (`corruption_case`).

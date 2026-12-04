@@ -7,7 +7,7 @@
 Keeps every file of each case except bulky runtime state: checkpoints and weights
 (*.ckpt, *.pt, *.safetensors, *.bin), W&B and Ray directories, driver locks and
 temporary files, and any file over --max-file-mb. File mtimes are preserved
-(block-encoder-decoder's analysis derives training hours from them).
+so training hours can be derived from them.
 
 Layout inside the archive:
     runs/<root name>/...   the kept files, at their paths relative to each root

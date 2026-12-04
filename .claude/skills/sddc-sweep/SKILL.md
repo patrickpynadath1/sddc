@@ -11,14 +11,15 @@ pinned config and tuning spec. Preparing never trains or starts Ray.
 
 ## 1. Write `configs/sweep/<name>.yaml`
 
-Copy the closest worked example (`configs/sweep/sc_vs_depth.yaml` is the reference):
+Copy the closest study sweep (`configs/sweep/input_reliability_discrete.yaml` is the reference):
 
 ```yaml
 # @package _global_
 defaults:
 - /experiment: corruption_factorial      # the base recipe
 - common                                 # shared protocol: configs/sweep/common.yaml
-- /ablation_path: gaussian_cdcd          # default arm of each axis
+- input_reliability_protocol             # shared evaluation and NFE budget
+- /ablation_path: masked_elbo            # default arm of each axis
 - /modifiers/feedback: none
 - /inference/inference_policies: hybrid_renoising
 - override /task: battery/sudoku_hard
@@ -33,7 +34,7 @@ hydra:
   sweeper:
     params:
       task: battery/sudoku_hard,battery/text8
-      ablation_path: gaussian_cdcd,masked_elbo,uniform
+      ablation_path: masked_elbo,uniform
       modifiers/feedback: none,expected_embedding
 ```
 
@@ -89,5 +90,5 @@ Ray and trains nothing.
 ## Done when
 
 `--check` exits 0, the case count and names are what you expected, and a test like
-`core/tests/test_experiment_sc_vs_depth.py` (expand the grid, run one tiny case on CPU)
-passes for a new worked example.
+`core/tests/test_input_reliability_sweeps.py` (expand the grid, verify evaluation splits and analysis)
+passes for a new study.

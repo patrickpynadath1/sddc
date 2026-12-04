@@ -14,7 +14,7 @@ Hydra configs, laid out like a recipe ([docs/concepts/recipe.md](../docs/concept
 | `task/`, `data/` | tasks, task suites (`task/battery/`) and dataset settings | |
 | `experiment/` | full recipe presets: `+experiment=mdlm` | |
 | `sweep/` | reproducible experiment sweeps plus general method sweeps; `common.yaml` holds their shared protocol | |
-| `ablation_path/`, `ladder_recipe/` | the arms the experiment sweeps compare | |
+| `ablation_path/` | the corruption-path arms that study sweeps compare | |
 
 A group's path is how you select it; its config key stays short:
 

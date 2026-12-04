@@ -52,8 +52,7 @@ uv run --locked --extra tuning --extra scoring python experiments/<example>/anal
   restored/runs/<root name> --output analysis/<name>
 ```
 
-Analyses that need checkpoints (the continuous-schedules schedule panels) skip those parts
-from an archive and say so; pass `--no-schedules` to skip them explicitly.
+Diagnostics that read checkpoints directly (such as `scripts/analysis/cdcd_schedule_report.py` or `scripts/analysis/sudoku_hint_ladder.py`) must be run before dropping checkpoints.
 
 ## Done when
 

@@ -66,9 +66,7 @@ blocks. The wrapper also supports the existing continuous input adapters; in tha
 case zero depth means the adapter's clean input representation, not necessarily a
 vocabulary embedding lookup.
 
-The [block-encoder-decoder](../../experiments/block-encoder-decoder/README.md) example
-trains it (`denoising_task/block=raw_context`) next to the E2D2 depth arms, with the same training
-and validation-only sampler tuning.
+Use `denoising_task/block=raw_context` to compose this configuration alongside the E2D2 depth presets (`denoising_task/block=encoder*_decoder*`).
 
 ### Query-dependent mixtures of actual encoder K/V
 
@@ -136,7 +134,3 @@ and encoder-K/V recipes inherit this setting. Clean encoder blocks remain
 unconditioned. Consequently, shifting a layer from encoder to decoder also adds
 that decoder layer's modulation parameters; equal total layer counts are not
 exactly equal parameter counts.
-
-The November 1 block/E2D2 campaigns inherited `adaLN=false`. Their artifacts are
-preserved as that variant. The November 2 `*-adaln-20k-*` campaigns restart from
-scratch with AdaLN; they do not resume the incompatible older checkpoints.

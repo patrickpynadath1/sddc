@@ -7,7 +7,7 @@ sizes, data and sampler policies but a few optimizer steps, a small NFE budget a
 trial per policy. Results go to ``$SDDC_STORAGE_ROOT/gpu-check/<tag>/``; a case that fails
 is recorded and the next one still runs. Exit status is non-zero if anything failed.
 
-    python scripts/validation/gpu_check.py --tag 20261109 [--only sc_vs_depth] [--steps 5]
+    python scripts/validation/gpu_check.py --tag 20261109 [--only input_reliability_discrete] [--steps 5]
 """
 
 import argparse
@@ -25,19 +25,16 @@ sys.path.insert(0, str(ROOT))
 # (sweep, subset name, overrides). Each sweep: all arms on one task + one arm on the other tasks.
 # Sudoku and text8 subsets first; TinyStories ones (which need the prepared cohort) last.
 SUBSETS = [
-    ("sc_vs_depth", "arms", ["task=battery/sudoku_hard"]),
-    ("continuous_schedules", "arms", ["task=battery/sudoku_hard"]),
-    ("block_encoder_decoder", "arms", ["task=battery/text8"]),
-    ("sc_vs_depth", "tasks", ["task=battery/text8,battery/tinystories_bpe",
-                              "ablation_path=masked_elbo", "modifiers/feedback=none"]),
-    ("continuous_schedules", "tasks", ["task=battery/text8,battery/tinystories_bpe",
-                                       "ablation_path=gaussian", "modifiers/feedback=none"]),
-    ("block_encoder_decoder", "tasks", ["task=battery/sudoku_hard,battery/tinystories_bpe",
-                                        "denoising_task/block=encoder8_decoder8"]),
-    ("tokenizer_ladder", "arms", ["bpe.vocabulary_size=10000"]),
-    # The longest sequences (small vocabularies) with SC are the most memory-hungry cells.
-    ("tokenizer_ladder", "tasks", ["bpe.vocabulary_size=260,500,1000,5000",
-                                   "ladder_recipe=gaussian_sc"]),
+    ("input_reliability_discrete", "arms", ["task=battery/sudoku_hard"]),
+    ("input_reliability_continuous", "arms", ["task=battery/sudoku_hard"]),
+    ("input_reliability_hybrids", "arms", ["task=battery/sudoku_hard", "modifiers/feedback=none"]),
+    ("input_reliability_discrete", "tasks", ["task=battery/text8,battery/tinystories_bpe",
+                                             "ablation_path=masked_elbo", "modifiers/feedback=none"]),
+    ("input_reliability_continuous", "tasks", ["task=battery/text8,battery/tinystories_bpe",
+                                               "ablation_path=gaussian", "modifiers/feedback=none"]),
+    ("input_reliability_hybrids", "tasks", ["task=battery/text8,battery/tinystories_bpe",
+                                            "information_path/discrete_view=masked",
+                                            "ablation_path=gaussian", "modifiers/feedback=none"]),
 ]
 
 
@@ -80,7 +77,7 @@ def main():
     parser.add_argument("--steps", type=int, default=5)
     parser.add_argument("--skip-full-check", action="store_true")
     parser.add_argument("--subset", action="append", metavar="SWEEP|NAME|OVERRIDES",
-                        help="Replace the built-in subsets, e.g. 'tokenizer_ladder|ar|ladder_recipe=ar'")
+                        help="Replace the built-in subsets, e.g. 'input_reliability_discrete|masked|ablation_path=masked_elbo'")
     parser.add_argument("--keep-nfe", action="store_true",
                         help="Keep each sweep's NFE budget (needed by block diffusion and AR)")
     args = parser.parse_args()
@@ -121,7 +118,7 @@ def main():
         if sweep not in sweeps:
             continue
         try:
-            manifest = prepare(sweep, out / "plans" / f"{sweep}-{name}", [*overrides, *short(args.steps, not args.keep_nfe and sweep != "block_encoder_decoder")])
+            manifest = prepare(sweep, out / "plans" / f"{sweep}-{name}", [*overrides, *short(args.steps, not args.keep_nfe)])
         except Exception as error:  # noqa: BLE001
             summary[f"prepare/{sweep}-{name}"] = {"ok": False, "log": str(error)[-4000:]}
             print(f"[prepare] {sweep}-{name}: FAILED", flush=True)

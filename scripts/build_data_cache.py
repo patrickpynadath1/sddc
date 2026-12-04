@@ -7,7 +7,7 @@ machine), so a GPU machine that syncs ``data_cache/`` reuses them as-is. Needs t
 splits and the TinyStories cohort first (``scripts/prepare_data.py``), and
 ``TINYSTORIES_DATA_DIR`` set as it will be for training.
 
-    python scripts/build_data_cache.py [--sweep sc_vs_depth ...] [--workers 8]
+    python scripts/build_data_cache.py [--sweep input_reliability_discrete ...] [--workers 8]
 """
 
 import argparse
@@ -23,11 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SWEEPS = [
-    "sc_vs_depth",
-    "continuous_schedules",
-    "block_encoder_decoder",
-    "tokenizer_ladder",
-    "hybrid_sc",
+    "input_reliability_discrete",
+    "input_reliability_continuous",
+    "input_reliability_hybrids",
 ]
 
 

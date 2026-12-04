@@ -11,17 +11,16 @@ Each example in `experiments/` has an `analyze.py` that reads run roots and writ
 post's tables, then prints a comparison with its `expected.csv`:
 
 ```bash
-uv run --locked --extra tuning --extra scoring python experiments/sc-vs-depth/analyze.py \
-  $SDDC_STORAGE_ROOT/runs/sc-vs-depth --output $SDDC_STORAGE_ROOT/analysis/sc-vs-depth
+uv run --locked --extra tuning --extra scoring python experiments/input-reliability/analyze.py \
+  $SDDC_STORAGE_ROOT/runs/input-reliability-discrete \
+  $SDDC_STORAGE_ROOT/runs/input-reliability-continuous \
+  $SDDC_STORAGE_ROOT/runs/input-reliability-hybrids \
+  --output $SDDC_STORAGE_ROOT/analysis/input-reliability
 ```
 
-| Example | Reads | Writes | Notes |
+| Study | Reads | Writes | Notes |
 | --- | --- | --- | --- |
-| `sc-vs-depth` | its runs | `sc_depth_results.json` | `--website FILE` diffs against a published JSON |
-| `sc-sampler-choice` | sc-vs-depth's runs | `sampler_choice.json` | no runs of its own |
-| `tokenizer-ladder` | its runs | `vocab_ladder.json` | |
-| `continuous-schedules` | its runs | `cdcd_performance.json`, `cdcd_schedules.json` | schedules need the checkpoints; `--no-schedules` skips them |
-| `block-encoder-decoder` | its runs | `block_scaling.json` | training hours come from file mtimes |
+| `input-reliability` | the three `input-reliability-*` run trees | `input_reliability_results.json` | compares against all 84 cells in `expected.csv` |
 
 Several roots can be passed; cases with the same name are merged (`merge_cases`).
 

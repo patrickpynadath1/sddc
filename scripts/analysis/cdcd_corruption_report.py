@@ -18,7 +18,7 @@ as a check on the Monte Carlo estimate.
 
 import math
 
-from schedule_report import load_trained
+from scripts.analysis.cdcd_schedule_report import load_trained
 
 # Extra u values near the ends, where error and rank change fastest.
 EXTRA_U = (0.002, 0.005, 0.01, 0.02, 0.99, 0.995)

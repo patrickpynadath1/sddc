@@ -10,7 +10,7 @@ from core.time_sampling.cdcd import CDCDTimeSampler
 
 
 def test_gaussian_cdcd_training_and_sampling():
-    cfg = compose(overrides=["+sweep=sc_vs_depth"])
+    cfg = compose(overrides=["+sweep=input_reliability_continuous", "ablation_path=gaussian"])
     cfg.model.hidden_size = 32
     cfg.model.cond_dim = 16
     cfg.model.n_heads = 4
@@ -57,7 +57,7 @@ def test_gaussian_cdcd_training_and_sampling():
 def test_geometry_cdcd_training_and_sampling(path, feedback):
     cfg = compose(
         overrides=[
-            "+sweep=continuous_schedules",
+            "+sweep=input_reliability_continuous",
             f"ablation_path={path}",
             f"modifiers/feedback={feedback}",
         ]
