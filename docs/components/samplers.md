@@ -28,7 +28,8 @@ A prompt mask fixes tokens regardless of whether they appear in a training loss.
 | `blur_ancestral` | Spectral blurring reverse updates |
 | `hybrid`, `hybrid_entropy_bounded`, `masked_hybrid_entropy_bounded`, `revealed_hybrid` | Shared posterior feeding multiple branch updates (including CANDI/masked EB and revealed-state hybrids) |
 | `insertion`, `insertion_entropy_bounded` | Variable-length token insertion (ancestral or confidence-ranked EB) |
-| `composed`, `entropy_churn`, `forward_resampling` | Shared view-path reverse, remasking/churn, and forward-renoising policies |
+| `composed`, `entropy_churn`, `forward_resampling`, `random_commitment`, `random_anchoring` | Shared view-path reverse, remasking/churn, forward-renoising, and scheduled random-anchoring policies |
+| `psi`, `uniform_psi` | [Ψ-sampler](psi-sampler.md) transitions mixing native reverse steps and forward re-noising (controller, corruption, or log-SNR clock) |
 | `autoregressive`, `permuted_autoregressive` | Incremental causal decoding with KV cache |
 
 See [configs](../../configs/inference/sampler/) and [implementations](../../core/samplers/).

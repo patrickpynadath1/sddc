@@ -32,7 +32,16 @@ def save(path, value):
 
 # Recorded in protocol.json but not compared on resume: where a case runs and
 # where it logs do not change what is selected or scored.
-EXECUTION_FIELDS = ("resources", "wandb")
+EXECUTION_FIELDS = ("resources", "wandb", "priority")
+
+EXTRA_TEST_EXAMPLES = 128
+
+# Sampling-only predictor settings a policy may tune (never the training objective).
+PREDICTOR_PARAMETERS = {
+    "algorithm.predictor.temperature",
+    "algorithm.predictor.commitment",
+    "algorithm.predictor.top_p",
+}
 
 
 def selection_protocol(protocol):
@@ -56,6 +65,9 @@ SEARCH_ALGORITHMS = {
     "tpe": "TPESampler",
     "random": "RandomSampler",
     "qmc": "QMCSampler",
+    # Gaussian-process Bayesian optimisation (needs torch and scipy); best for small,
+    # continuous spaces. Parameters outside its relative space fall back to random.
+    "gp": "GPSampler",
 }
 FAILURE_POLICIES = ("skip", "stop")
 
@@ -106,6 +118,81 @@ def validate_search(settings):
         raise ValueError(f"Invalid search options: {error}") from error
 
 
+def nfe_budgets(evaluation):
+    """The NFE budgets a case tunes at: ``nfe`` is one integer or a list of them."""
+    nfe = evaluation["nfe"]
+    return list(nfe) if isinstance(nfe, list) else [nfe]
+
+
+def extra_test_subset(evaluation):
+    """(indices, seeds) of the extra-budget smoke measurement: a fixed test subset.
+
+    ``extra_test_examples`` prompts (default 128; null = the whole test partition) drawn
+    with a fixed seed from ``test_indices``, and ``extra_test_seeds`` (default: the first
+    test seed). The same subset for every policy and every resume.
+    """
+    import random
+
+    test = list(evaluation["test_indices"])
+    count = evaluation.get("extra_test_examples", EXTRA_TEST_EXAMPLES)
+    indices = (
+        test
+        if count is None or count >= len(test)
+        else sorted(random.Random(0).sample(test, count))
+    )
+    return indices, list(
+        evaluation.get("extra_test_seeds", evaluation["test_seeds"][:1])
+    )
+
+
+def test_settings(evaluation, final):
+    """The test split's score and task overrides (``test_score``, ``test_overrides``)."""
+    settings = {}
+    if evaluation.get("test_score"):
+        settings["score"] = evaluation["test_score"]
+    if evaluation.get("test_overrides"):
+        settings["overrides"] = {
+            **final.get("overrides", {}),
+            **evaluation["test_overrides"],
+        }
+    return settings
+
+
+def two_stage_subsets(evaluation):
+    """(stage-1 indices, stage-2 indices): disjoint consecutive slices of the tuning pool."""
+    stages = evaluation["two_stage"]
+    pool, first = evaluation["tuning_indices"], stages["stage1"]
+    return pool[:first], pool[first : first + stages["stage2"]]
+
+
+def validate_two_stage(spec):
+    stages = spec["two_stage"]
+    first, second = stages.get("stage1"), stages.get("stage2")
+    if any(type(n) is not int or n < 1 for n in (first, second)):
+        raise ValueError(
+            "Two-stage selection needs positive stage1 and stage2 prompt counts"
+        )
+    if first + second > len(spec["tuning_indices"]):
+        raise ValueError("stage1 + stage2 prompts exceed the tuning pool")
+    if type(stages.get("finalists", 3)) is not int or stages.get("finalists", 3) < 1:
+        raise ValueError("Two-stage selection needs at least one finalist")
+    seeds = stages.get("stage2_seeds", [])
+    if not seeds or len(set(seeds)) != len(seeds) or set(seeds) & (
+        set(spec["seeds"]) | set(spec["test_seeds"])
+    ):
+        raise ValueError(
+            "Stage-2 seeds must be fresh: unique, unlike tuning and test seeds"
+        )
+    bootstrap = stages.get("stage2_bootstrap")
+    if bootstrap is not None and (type(bootstrap) is not int or bootstrap < 1):
+        raise ValueError("stage2_bootstrap must be a positive replicate count")
+    if bootstrap and not spec["score"].get("per_example"):
+        raise ValueError("stage2_bootstrap needs score.per_example (a per-record path)")
+    for override in stages.get("stage2_overrides", {}):
+        if not override.startswith("task."):
+            raise ValueError(f"Not a stage-2 evaluation override: {override}")
+
+
 def validate_inference(spec):
     validate_search(spec)
     tune_ids, test_ids = spec["tuning_indices"], spec["test_indices"]
@@ -127,18 +214,51 @@ def validate_inference(spec):
         raise ValueError(
             "Final generation seeds must be nonempty, unique, and separate from tuning"
         )
-    if spec["nfe"] < 2 or spec["trials"] < 1:
+    budgets = spec["nfe"] if isinstance(spec["nfe"], list) else [spec["nfe"]]
+    if (
+        not budgets
+        or len(set(budgets)) != len(budgets)
+        or any(type(b) is not int or b < 2 for b in budgets)
+        or spec["trials"] < 1
+    ):
         raise ValueError("Invalid NFE or trial budget")
     if spec["direction"] not in ("minimize", "maximize"):
         raise ValueError("Invalid optimization direction")
     if spec["budget_parameter"] not in (None, "steps", "max_steps"):
         raise ValueError("Unsupported sampler budget parameter")
-    for key in spec["space"]:
+    seen = []
+    for key, distribution in spec["space"].items():
         if key in {"sampler.steps", "sampler.max_steps"} or not (
-            key.startswith("sampler.")
-            or key in {"algorithm.predictor.temperature", "algorithm.predictor.commitment"}
+            key.startswith("sampler.") or key in PREDICTOR_PARAMETERS
         ):
             raise ValueError(f"Not a tunable inference parameter: {key}")
+        when = {} if isinstance(distribution, list) else distribution.get("when") or {}
+        if any(condition not in seen for condition in when):
+            raise ValueError(
+                f"{key}: a `when` condition must name an earlier parameter"
+            )
+        seen.append(key)
+    if "two_stage" in spec:
+        validate_two_stage(spec)
+    extra = spec.get("extra_test_nfe", [])
+    if (
+        any(type(b) is not int or b < 2 for b in extra)
+        or len(set(extra)) != len(extra)
+        or (set(extra) & set(budgets))
+    ):
+        raise ValueError(
+            "extra_test_nfe must list distinct NFE budgets not used for tuning"
+        )
+    count = spec.get("extra_test_examples", EXTRA_TEST_EXAMPLES)
+    if count is not None and (type(count) is not int or count < 1):
+        raise ValueError("extra_test_examples must be a positive integer or null")
+    seeds = spec.get("extra_test_seeds", spec["test_seeds"][:1])
+    if (
+        not seeds
+        or len(set(seeds)) != len(seeds)
+        or not set(seeds) <= set(spec["test_seeds"])
+    ):
+        raise ValueError("extra_test_seeds must be distinct test seeds")
 
 
 def validate(spec):
@@ -175,12 +295,23 @@ def validate(spec):
             )
         ):
             raise ValueError(f"Not a training hyperparameter: {key}")
-    for override in evaluation.get("overrides", {}):
+    for override in {
+        **evaluation.get("overrides", {}),
+        **evaluation.get("test_overrides", {}),
+        **evaluation.get("extra_test_overrides", {}),
+    }:
         if not override.startswith(("task.", "loader.eval_batch_size")):
             raise ValueError(f"Not an evaluation override: {override}")
+    if evaluation.get("test_score", {"kind": "metric"}).get("kind") != "metric":
+        raise ValueError("test_score must be a scalar task metric")
+    for score in (evaluation["score"], evaluation.get("test_score", {})):
+        if not isinstance(score.get("pool_seeds", False), bool):
+            raise ValueError("score.pool_seeds must be true or false")
     resources = spec.get("resources", {"cpu": 4, "gpu": 1})
     if resources.get("gpu", 1) not in (0, 1) or resources.get("cpu", 4) < 1:
         raise ValueError("Workers require positive CPUs and zero or one whole GPU")
+    if not 0 <= resources.get("inference_gpu", resources.get("gpu", 1)) <= 1:
+        raise ValueError("inference_gpu is a GPU share between 0 and 1")
 
 
 def checkpoint_fingerprint(path):
@@ -227,6 +358,52 @@ def protocol_conflict(protocol, path):
     ) != selection_protocol(protocol)
 
 
+def generation_cost(spec):
+    """Upper-bound generation work of one case: sequences and network calls.
+
+    Counts every validation trial (both two-stage rounds) and the
+    final test evaluation(s), per NFE budget and training candidate. Skipped
+    candidates and early-stopping samplers make the real cost lower.
+    """
+    evaluation = spec["evaluation"]
+    seeds = len(evaluation["seeds"])
+    tuning = test = tuning_calls = test_calls = 0
+    for budget in nfe_budgets(evaluation):
+        sequences = 0
+        for policy in spec["inference"]:
+            trials = policy["trials"]
+            if "two_stage" in evaluation:
+                stages = evaluation["two_stage"]
+                sequences += trials * stages["stage1"] * seeds
+                finalists = min(stages.get("finalists", 3), trials)
+                sequences += finalists * stages["stage2"] * len(stages["stage2_seeds"])
+            else:
+                sequences += trials * len(evaluation["tuning_indices"]) * seeds
+        sequences *= spec["training"]["trials"]
+        final = len(evaluation["test_indices"]) * len(evaluation["test_seeds"])
+        tuning, test = tuning + sequences, test + final
+        tuning_calls += sequences * budget
+        test_calls += final * budget
+    indices, extra_seeds = extra_test_subset(evaluation)
+    final = len(indices) * len(extra_seeds)
+    extra = sum(
+        len(spec["inference"]) * final for _ in evaluation.get("extra_test_nfe", [])
+    )
+    extra_calls = sum(
+        len(spec["inference"]) * final * b
+        for b in evaluation.get("extra_test_nfe", [])
+    )
+    return {
+        "tuning_sequences": tuning,
+        "test_sequences": test,
+        "extra_test_sequences": extra,
+        "tuning_calls": tuning_calls,
+        "test_calls": test_calls,
+        "extra_test_calls": extra_calls,
+        "network_calls": tuning_calls + test_calls + extra_calls,
+    }
+
+
 def check_manifest(specs, output=None):
     """Validate every case without Ray or training; return (rows, errors).
 
@@ -244,6 +421,9 @@ def check_manifest(specs, output=None):
             validate(spec)
             if not Path(spec["config"]).exists():
                 raise FileNotFoundError(f"config {spec['config']} is missing")
+            checkpoint = spec["training"].get("checkpoint")
+            if checkpoint and not Path(checkpoint).is_file():
+                raise FileNotFoundError(f"fixed checkpoint {checkpoint} is missing")
             state = "new"
             if output is not None:
                 stored = Path(output) / name / "protocol.json"
@@ -255,29 +435,56 @@ def check_manifest(specs, output=None):
             errors.append(f"{name}: {error}")
             continue
         policies = spec["inference"]
+        budgets = nfe_budgets(spec["evaluation"])
         rows.append(
             (
                 name,
                 spec["training"]["trials"],
                 len(policies),
                 sum(policy["trials"] for policy in policies),
-                policies[0].get("nfe", spec["evaluation"].get("nfe")),
+                budgets[0] if len(budgets) == 1 else "/".join(map(str, budgets)),
                 state,
             )
         )
     return rows, errors
 
 
-def print_check(rows, errors):
+def print_check(rows, errors, costs=None):
+    """One line per case; ``costs`` ({case: generation_cost}) adds two columns."""
+    costs = costs or {}
     header = ("case", "train", "policies", "inference", "nfe", "state")
+    if costs:
+        header += ("sequences", "calls")
     width = max([len(header[0])] + [len(row[0]) for row in rows])
     print(f"{header[0]:{width}}  " + "  ".join(f"{h:>9}" for h in header[1:]))
     for row in rows:
-        print(f"{row[0]:{width}}  " + "  ".join(f"{str(v):>9}" for v in row[1:]))
+        extra = ()
+        if costs:
+            cost = costs[row[0]]
+            extra = (
+                cost["tuning_sequences"]
+                + cost["test_sequences"]
+                + cost["extra_test_sequences"],
+                cost["network_calls"],
+            )
+        print(
+            f"{row[0]:{width}}  "
+            + "  ".join(f"{str(v):>9}" for v in (*row[1:], *extra))
+        )
     trained = sum(row[1] for row in rows)
-    print(
+    summary = (
         f"{len(rows)} cases, {trained} training runs, "
         f"{sum(row[1] * row[3] for row in rows)} inference trials"
     )
+    if costs:
+        sequences = sum(
+            c["tuning_sequences"] + c["test_sequences"] + c["extra_test_sequences"]
+            for c in costs.values()
+        )
+        calls = sum(c["network_calls"] for c in costs.values())
+        summary += (
+            f", {sequences} generated sequences, {calls / 1e6:.1f}M sequence network calls"
+        )
+    print(summary)
     for error in errors:
         print("ERROR", error)

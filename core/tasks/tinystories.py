@@ -10,6 +10,15 @@ from .base import Task, PrimaryMetric
 from .tinystories_metrics import TinyStoriesMetrics
 
 
+# Selectable primaries and their directions. termination_rate is a diagnostic,
+# NOT a proxy for coherent story quality; mauve needs a task.mauve scorer.
+PRIMARY_METRICS = {
+    "termination_rate": "max",
+    "corpus_bleu": "max",
+    "mauve": "max",
+}
+
+
 class TinyStoriesTask(Task):
     name = "tinystories"
     # A diagnostic primary, NOT a proxy for coherent story quality.
@@ -26,6 +35,9 @@ class TinyStoriesTask(Task):
         variable_length=False,
         calculate_bleu=False,
         tokenizer=None,
+        primary_metric="termination_rate",
+        mauve=None,
+        mauve_gpt2_large=None,
     ):
         tokenizer = tokenizer if tokenizer is not None else StoryByteTokenizer()
         if (
@@ -42,6 +54,20 @@ class TinyStoriesTask(Task):
         self.evaluation_seed, self.variable_length = evaluation_seed, variable_length
         self.calculate_bleu = calculate_bleu
         self.tokenizer = tokenizer
+        if primary_metric not in PRIMARY_METRICS:
+            raise ValueError(
+                f"TinyStories primary metric must be one of {sorted(PRIMARY_METRICS)}"
+            )
+        if primary_metric == "mauve" and mauve is None:
+            raise ValueError("primary_metric=mauve needs a task.mauve scorer configuration")
+        if primary_metric == "corpus_bleu" and not calculate_bleu:
+            raise ValueError("primary_metric=corpus_bleu needs calculate_bleu=true")
+        self.primary_metric = PrimaryMetric(
+            primary_metric, PRIMARY_METRICS[primary_metric]
+        )
+        # MAUVE scorers by slot; built lazily on first scoring, never during training.
+        self.mauve_settings = {"mauve": mauve, "mauve_gpt2_large": mauve_gpt2_large}
+        self._mauve = {}
         self._datasets = {}
 
     def _dataset(self, split):
@@ -114,5 +140,26 @@ class TinyStoriesTask(Task):
         if evaluation_name != "validation":
             raise ValueError(f"unknown TinyStories evaluation set: {evaluation_name}")
         return TinyStoriesMetrics(
-            self.tokenizer, self.calculate_bleu, self._dataset(evaluation_name).manifest
+            self.tokenizer,
+            self.calculate_bleu,
+            self._dataset(evaluation_name).manifest,
+            mauve=self.mauve_scorer("mauve"),
+            mauve_gpt2_large=self.mauve_scorer("mauve_gpt2_large"),
         )
+
+    def mauve_scorer(self, slot="mauve"):
+        settings = self.mauve_settings[slot]
+        if settings is None:
+            return None
+        if slot not in self._mauve:
+            from omegaconf import DictConfig, OmegaConf
+            from core.evaluation.mauve import MauveScorer
+
+            if isinstance(settings, DictConfig):
+                settings = OmegaConf.to_container(settings, resolve=True)
+            self._mauve[slot] = (
+                settings
+                if isinstance(settings, MauveScorer)
+                else MauveScorer(**dict(settings))
+            )
+        return self._mauve[slot]

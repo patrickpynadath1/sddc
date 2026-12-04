@@ -19,7 +19,7 @@ Reproducible sweeps live under [`experiments/`](experiments/README.md).
 | --- | --- |
 | [Information path](docs/concepts/information-path.md) | token, one-hot, embedding, simplex and spherical representations; masked, uniform, GIDD, Gaussian, Dirichlet, spherical, vMF and blurring corruption; fixed, rank-calibrated and learned (CDCD) noise schedules; multi-view hybrids |
 | [Denoising task](docs/concepts/denoising-task.md) | one configurable transformer ([ModularDiT](docs/components/models.md)) and a causal one; posterior, plug-in, score and Gaussian parameterizations; cross-entropy, ELBO-weighted and score objectives |
-| [Inference settings](docs/concepts/inference-settings.md) | ancestral, greedy, entropy-bounded, forward-renoising, ODE and composed samplers, at a fixed number of network calls (NFE) |
+| [Inference settings](docs/concepts/inference-settings.md) | ancestral, greedy, entropy-bounded (with optional churn), forward-renoising, [Ψ-samplers](docs/components/psi-sampler.md), random anchoring, ODE and composed samplers, at a fixed number of network calls (NFE) |
 | [Modifiers](docs/concepts/recipe.md#modifiers-across-the-three-parts) | self-conditioning, block diffusion and encoder-decoder (E2D2), token feedback, insertion/deletion |
 
 More than 25 [paper recipes](docs/guides/paper-recipes.md) are presets: MDLM, SEDD, D3PM,

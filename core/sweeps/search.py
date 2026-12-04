@@ -8,14 +8,39 @@ import math
 from pathlib import Path
 import traceback
 
-from .protocol import StopSearch, lock, make_sampler, save, source_identity
+from .protocol import (
+    StopSearch,
+    lock,
+    save,
+    source_identity,
+    two_stage_subsets,
+)
+
+
+def _make_sampler(settings, completed_trials=0):
+    from . import nested_tuning
+
+    return nested_tuning.make_sampler(settings, completed_trials)
+
+
+def active(distribution, values):
+    """A parameter with ``when: {key: value or [values]}`` exists only under that condition."""
+    when = {} if isinstance(distribution, list) else distribution.get("when") or {}
+    return all(
+        values.get(key) in (expected if isinstance(expected, list) else [expected])
+        for key, expected in when.items()
+    )
 
 
 def suggest(trial, space):
     values = {}
     for key, distribution in space.items():
+        if not active(distribution, values):
+            continue  # The sampler keeps its configured value for this parameter.
         if isinstance(distribution, list):
             values[key] = trial.suggest_categorical(key, distribution)
+        elif distribution["type"] == "categorical":
+            values[key] = trial.suggest_categorical(key, distribution["choices"])
         elif distribution["type"] == "float":
             values[key] = trial.suggest_float(
                 key,
@@ -57,10 +82,10 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
         study_name="search",
         direction=direction,
         load_if_exists=True,
-        sampler=make_sampler(settings),
+        sampler=_make_sampler(settings),
     )
     if study.trials:
-        study.sampler = make_sampler(settings, len(study.trials))
+        study.sampler = _make_sampler(settings, len(study.trials))
     completed = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
 
     def still_skipped(trials):
@@ -141,7 +166,8 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
             optuna.trial.TrialState.FAIL,
         ) or (old.user_attrs.get("skipped") and not retry_skipped):
             continue
-        if set(old.params) != set(settings["space"]) or any(
+        expected = {k for k, d in settings["space"].items() if active(d, old.params)}
+        if set(old.params) != expected or any(
             t.params == old.params for t in completed + skipped
         ):
             continue
@@ -231,5 +257,153 @@ def search(directory, settings, direction, objective, concurrency, retry_skipped
     best = study.best_trial
     result = json.loads(Path(best.user_attrs["result_path"]).read_text())
     selected = {**result, "parameters": best.params, "skipped_trials": skipped}
+    save(directory / "selected.json", selected)
+    return selected
+
+
+def ranked(entries, direction):
+    """Best first; ties keep the earlier trial (deterministic on resume)."""
+    sign = -1 if direction == "maximize" else 1
+    return sorted(entries, key=lambda e: (sign * e["score"], e["trial"]))
+
+
+def completed_trials(directory):
+    """(trial number, parameters, score) of every completed trial of a study."""
+    import optuna
+
+    study = optuna.load_study(
+        storage=f"sqlite:///{Path(directory).resolve() / 'optuna.sqlite'}",
+        study_name="search",
+    )
+    return [
+        {"trial": t.number, "parameters": t.params, "score": t.value}
+        for t in study.trials
+        if t.state == optuna.trial.TrialState.COMPLETE
+    ]
+
+
+def two_stage_search(
+    directory,
+    policy,
+    direction,
+    evaluate,
+    evaluation,
+    concurrency,
+    retry_skipped=False,
+):
+    """Two-stage selection of one policy's trials.
+
+    Stage 1: the policy's Optuna study proposes ``trials`` candidates, each scored on the
+    first ``stage1`` tuning prompts with the tuning seeds (the study sees only these
+    scores). Stage 2: the best ``finalists`` (default 3) are re-scored on the next
+    ``stage2`` prompts of the pool (disjoint from stage 1) with ``stage2_seeds`` and
+    ``stage2_overrides`` (e.g. a bootstrap); the best stage-2 score is selected. Every
+    evaluation is cached by its parameters, so a resumed run repeats nothing and
+    selects the same candidate. Ties keep the earlier trial.
+    """
+    stages = evaluation["two_stage"]
+    first_indices, second_indices = two_stage_subsets(evaluation)
+    directory = Path(directory).resolve()
+    skip = policy.get("on_failure", "skip") == "skip"
+    log = logging.getLogger(__name__)
+
+    def first(parameters, output):
+        return evaluate(parameters, output, indices=first_indices)
+
+    if search(directory, policy, direction, first, concurrency, retry_skipped) is None:
+        return None
+    entries = ranked(completed_trials(directory), direction)
+
+    def score_round(name, candidates, **options):
+        folder = directory / name
+
+        def run(entry):
+            key = hashlib.sha256(
+                json.dumps(entry["parameters"], sort_keys=True).encode()
+            ).hexdigest()[:20]
+            output = folder / "candidates" / key
+            path = output / "result.json"
+            with lock(output / ".candidate.lock"):
+                if (
+                    not path.exists()
+                    and (output / "skipped.json").exists()
+                    and not retry_skipped
+                ):
+                    return None  # A recorded skip stays skipped, as in search().
+                if not path.exists():
+                    try:
+                        result = evaluate(entry["parameters"], output, **options)
+                        if not math.isfinite(result["score"]):
+                            raise ValueError("Nonfinite validation score")
+                    except Exception as error:
+                        save(
+                            output / "failure.json",
+                            {
+                                "parameters": entry["parameters"],
+                                "traceback": traceback.format_exc(),
+                            },
+                        )
+                        if isinstance(error, StopSearch):
+                            raise
+                        if not skip:
+                            raise StopSearch(
+                                f"{type(error).__name__}: {error}"
+                            ) from error
+                        log.warning(
+                            "Skipped %s candidate %s in %s: %s",
+                            name,
+                            entry["trial"],
+                            directory,
+                            error,
+                        )
+                        save(
+                            output / "skipped.json",
+                            {"error": f"{type(error).__name__}: {error}"},
+                        )
+                        return None
+                    save(path, {**result, "source": source_identity()})
+                result = json.loads(path.read_text())
+            return {**entry, "score": result["score"], "result_path": str(path)}
+
+        # As in search(): stop submitting after a failure, finish running work, then raise.
+        scored, failure, queue = [], None, list(candidates)
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            pending = set()
+            while queue or pending:
+                while failure is None and queue and len(pending) < concurrency:
+                    pending.add(pool.submit(run, queue.pop(0)))
+                if not pending:
+                    break
+                done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                for future in done:
+                    try:
+                        result = future.result()
+                    except Exception as error:
+                        failure = failure or error
+                        continue
+                    if result is not None:
+                        scored.append(result)
+        if failure is not None:
+            raise failure
+        return ranked(scored, direction)
+
+    finalists = entries[: stages.get("finalists", 3)]
+    final = score_round(
+        "stage2",
+        finalists,
+        indices=second_indices,
+        seeds=stages["stage2_seeds"],
+        overrides=stages.get("stage2_overrides"),
+        bootstrap=stages.get("stage2_bootstrap"),
+    )
+    if not final:
+        return None
+    best = final[0]
+    result = json.loads(Path(best["result_path"]).read_text())
+    selected = {
+        **result,
+        "parameters": best["parameters"],
+        "two_stage": {"stage1": entries, "stage2": final},
+    }
     save(directory / "selected.json", selected)
     return selected

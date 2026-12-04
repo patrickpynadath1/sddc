@@ -38,19 +38,48 @@ class StoryAggregate:
     bleu_signature: str | None
     data_manifest: dict
     records: list[StoryRecord]
+    # BLEU without its brevity penalty: the geometric mean of n-gram precisions.
+    corpus_bleu_no_bp: float | None = None
+    bleu_brevity_penalty: float | None = None
+    # MAUVE (core/evaluation/mauve.py) on TinyStories-33M features (higher is better),
+    # and a reported-only MAUVE on GPT-2 Large features.
+    mauve: float | None = None
+    mauve_interval: dict | None = None
+    mauve_kmeans_values: list | None = None
+    mauve_kmeans_sd: float | None = None
+    mauve_signature: dict | None = None
+    mauve_gpt2_large: float | None = None
+    mauve_gpt2_large_interval: dict | None = None
+    mauve_gpt2_large_kmeans_values: list | None = None
+    mauve_gpt2_large_kmeans_sd: float | None = None
+    mauve_gpt2_large_signature: dict | None = None
 
 
 class TinyStoriesMetrics:
     supports_variable_length = True
 
-    def __init__(self, tokenizer, calculate_bleu=False, data_manifest=None):
+    def __init__(
+        self,
+        tokenizer,
+        calculate_bleu=False,
+        data_manifest=None,
+        mauve=None,
+        mauve_gpt2_large=None,
+    ):
         self.tokenizer, self.records = tokenizer, []
         self.data_manifest = data_manifest or {}
+        # Optional core.evaluation.mauve.MauveScorer instances.
+        self.mauve, self.mauve_gpt2_large = mauve, mauve_gpt2_large
         self.bleu = None
         if calculate_bleu:
             from sacrebleu.metrics import BLEU
 
             self.bleu = BLEU()
+
+    def load_records(self, records):
+        """Add serialised records (e.g. several seeds' results.json) to be scored together."""
+        fields = StoryRecord.__dataclass_fields__
+        self.records.extend(StoryRecord(**{k: r[k] for k in fields}) for r in records)
 
     def update(self, samples, examples, indices, *, lengths=None):
         for row, (sample, example, index) in enumerate(zip(samples, examples, indices)):
@@ -100,12 +129,28 @@ class TinyStoriesMetrics:
             return len(set(grams)) / len(grams) if grams else None
 
         total = sum(r.token_count for r in records)
-        bleu, signature = None, None
+        bleu, signature, bleu_no_bp, brevity = None, None, None, None
         if self.bleu is not None and n:
-            bleu = self.bleu.corpus_score(
+            corpus = self.bleu.corpus_score(
                 [r.continuation for r in records], [[r.reference for r in records]]
-            ).score
+            )
+            bleu, brevity = corpus.score, corpus.bp
+            # score = 100 * bp * geometric mean of precisions; bp == 0 only for empty output.
+            bleu_no_bp = corpus.score / corpus.bp if corpus.bp > 0 else 0.0
             signature = str(self.bleu.get_signature())
+        extra = {}
+        for name in ("mauve", "mauve_gpt2_large"):
+            scorer = getattr(self, name)
+            if scorer is not None and n:
+                scored = scorer.score(
+                    [r.prompt for r in records],
+                    [r.continuation for r in records],
+                    [r.reference for r in records],
+                    [r.index for r in records],
+                )
+                extra.update(
+                    {name + key[len("mauve") :]: value for key, value in scored.items()}
+                )
         return StoryAggregate(
             n,
             mean("eos_present"),
@@ -122,4 +167,7 @@ class TinyStoriesMetrics:
             signature,
             self.data_manifest,
             records,
+            bleu_no_bp,
+            brevity,
+            **extra,
         )

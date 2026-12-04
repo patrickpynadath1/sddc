@@ -3,6 +3,8 @@
 import math
 import torch
 
+from core.contracts import IncompatibleRecipeError
+
 
 from .utils import (
     softcap_logits,
@@ -84,3 +86,20 @@ class PlugInParameterization:
         if apply_commitment:
             return self._probabilities(prediction)
         return prediction.exp()
+
+    def can_convert_to_posterior(self, views):
+        """True when the process can convert plug-in weights to p(x_0 | z_t) via Bayes' rule."""
+        return len(views) == 1 and callable(
+            getattr(views[0].process, "posterior_from_plug_in", None)
+        )
+
+    def to_posterior(self, log_estimate, views, states, points):
+        """Convert plug-in log-weights to clean-token log-posterior p(x_0 | z_t)."""
+        if not self.can_convert_to_posterior(views):
+            raise IncompatibleRecipeError(
+                "plug-in estimates require a single view whose process defines "
+                "posterior_from_plug_in"
+            )
+        return views[0].process.posterior_from_plug_in(
+            states[0], log_estimate, points[0].coefficients[0]
+        )

@@ -1,0 +1,18 @@
+# @package sampler
+# Random anchoring for continuous recipes: commits a fraction (k / S)^power of
+# generated positions at random by step k, freezes them to their clean state, and
+# moves the remaining positions with the native reverse transition (or swap
+# transition to core.samplers.policies.ForwardCorruption for anchor_renoising).
+_target_: core.samplers.composed.ComposedSampler
+steps: 127
+epsilon: 1.0e-05
+tokens:
+  _target_: core.samplers.policies.TokenSelection
+  mode: sample
+positions:
+  _target_: core.samplers.policies.ScheduledRandomPositions
+  power: 1.0
+transition:
+  _target_: core.samplers.policies.ReverseTransition
+commitment: freeze
+final_denoise: greedy

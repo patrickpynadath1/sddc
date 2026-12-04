@@ -37,6 +37,26 @@ class UniformProcess:
             estimate.float().reshape(-1, self.vocab_size), 1
         ).reshape(estimate.shape[:-1])
 
+    def posterior_from_plug_in(self, state, log_estimate, keep_t):
+        """Convert plug-in log-weights x_theta to clean-token log-posterior p(x_0 | z_t).
+
+        Under uniform corruption q(z_t | x_0) = a_t * 1[z_t = x_0] + (1 - a_t) / V,
+        Bayes' rule gives p(x_0 | z_t) proportional to q(z_t | x_0) * x_theta(x_0).
+        """
+        dtype = torch.float64 if log_estimate.dtype == torch.float64 else torch.float32
+        at = keep_t.to(dtype)[:, None, None]
+        observed = F.one_hot(state, self.vocab_size).to(dtype)
+        clean_log = torch.where(
+            observed.bool(),
+            torch.zeros_like(observed),
+            torch.full_like(observed, -torch.inf),
+        )
+        safe_at = torch.where(at >= 1, torch.zeros_like(at), at)
+        log_likelihood = (safe_at * observed + (1 - safe_at) / self.vocab_size).log()
+        unnormalized = log_estimate.to(dtype) + log_likelihood
+        posterior = unnormalized - unnormalized.logsumexp(-1, keepdim=True)
+        return torch.where(at >= 1, clean_log, posterior).to(log_estimate.dtype)
+
     def reverse_probabilities(
         self,
         state,

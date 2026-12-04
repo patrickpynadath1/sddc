@@ -16,30 +16,51 @@ from omegaconf import OmegaConf
 from core.sweeps.configuration import prepare_run  # noqa: F401
 from .protocol import (  # noqa: F401
     EXECUTION_FIELDS,
+    EXTRA_TEST_EXAMPLES,
     FAILURE_POLICIES,
+    PREDICTOR_PARAMETERS,
     SEARCH_ALGORITHMS,
     StopSearch,
     case_protocol,
     check_manifest,
     checkpoint_fingerprint,
+    extra_test_subset,
+    generation_cost,
     lock,
     make_sampler,
+    nfe_budgets,
     print_check,
     protocol_conflict,
     save,
     selection_protocol,
     source_identity,
+    test_settings,
+    two_stage_subsets,
     validate,
     validate_inference,
     validate_search,
+    validate_two_stage,
     verify_checkpoint,
 )
-from .search import search, suggest  # noqa: F401
+from .search import (  # noqa: F401
+    active,
+    completed_trials,
+    ranked,
+    search,
+    suggest,
+    two_stage_search,
+)
 from .workers import (  # noqa: F401
     ValidationTask,
     _evaluate_worker,
     _train_worker,
+    evaluation_config,
+    mean_bootstrap,
+    per_example_scores,
+    pooled_result,
     record_attempt,
+    resolve_key,
+    update,
 )
 
 
@@ -53,9 +74,12 @@ def execute(stage, payload, output):
     import ray
 
     resources = payload["resources"]
+    gpu = resources.get("gpu", 1)
+    if stage != "train":
+        gpu = resources.get("inference_gpu", gpu)
     remote = ray.remote(
         num_cpus=resources.get("cpu", 4),
-        num_gpus=resources.get("gpu", 1),
+        num_gpus=gpu,
         max_calls=1,
         label_selector=resources.get("label_selector"),
     )(_run_worker)
@@ -111,51 +135,116 @@ def _run_case(spec, root, concurrency, retry_skipped=False):
     validation = {
         k: v
         for k, v in evaluation.items()
-        if k not in ("test_indices", "test_seeds", "test_dataset", "tuning_indices")
+        if k
+        not in (
+            "test_indices",
+            "test_seeds",
+            "test_dataset",
+            "tuning_indices",
+            "test_score",
+            "test_overrides",
+            "extra_test_overrides",
+        )
     }
     validation["indices"] = evaluation["tuning_indices"]
 
-    def inference(checkpoint, directory):
-        choices = []
-        for policy in spec["inference"]:
+    budgets = nfe_budgets(evaluation)
 
-            def objective(parameters, output):
-                result = execute(
-                    "evaluate",
-                    {
+    def budget_directory(base, budget):
+        # The first budget keeps the single-budget layout (status/analysis read it).
+        return base if budget == budgets[0] else base.parent / f"{base.name}-nfe-{budget}"
+
+    def inference(checkpoint, directory):
+        winners = {}
+        for budget in budgets:
+            tuned = {**validation, "nfe": budget}
+            choices = []
+            for policy in spec["inference"]:
+
+                def evaluate(
+                    parameters,
+                    output,
+                    indices=None,
+                    seeds=None,
+                    overrides=None,
+                    bootstrap=None,
+                    policy=policy,
+                    tuned=tuned,
+                ):
+                    settings = dict(tuned)
+                    if bootstrap:
+                        settings["bootstrap"] = bootstrap
+                    if indices is not None:
+                        settings["indices"] = indices
+                    if seeds is not None:
+                        settings["seeds"] = seeds
+                    if overrides:
+                        settings["overrides"] = {
+                            **settings.get("overrides", {}),
+                            **overrides,
+                        }
+                    result = execute(
+                        "evaluate",
+                        {
+                            "checkpoint": checkpoint,
+                            "policy": policy,
+                            "parameters": parameters,
+                            "evaluation": settings,
+                            "resources": resources,
+                        },
+                        output,
+                    )
+                    record = {
+                        **result,
                         "checkpoint": checkpoint,
                         "policy": policy,
-                        "parameters": parameters,
-                        "evaluation": validation,
-                        "resources": resources,
-                    },
-                    output,
-                )
-                return {
-                    **result,
-                    "checkpoint": checkpoint,
-                    "policy": policy,
-                    "inference_parameters": parameters,
-                }
+                        "inference_parameters": parameters,
+                    }
+                    if "two_stage" in evaluation or len(budgets) > 1:
+                        record.update(
+                            nfe=budget,
+                            prompts=len(settings["indices"]),
+                            seeds=list(settings["seeds"]),
+                        )
+                    return record
 
-            choices.append(
-                search(
-                    directory / policy["name"],
-                    policy,
-                    direction,
-                    objective,
-                    concurrency,
-                    retry_skipped,
+                folder = budget_directory(directory, budget) / policy["name"]
+                if "two_stage" in evaluation:
+                    choice = two_stage_search(
+                        folder,
+                        policy,
+                        direction,
+                        evaluate,
+                        evaluation,
+                        concurrency,
+                        retry_skipped,
+                    )
+                else:
+                    choice = search(
+                        folder,
+                        policy,
+                        direction,
+                        evaluate,
+                        concurrency,
+                        retry_skipped,
+                    )
+                choices.append(choice)
+            # A policy whose every trial failed (and was skipped) has no candidate.
+            choices = [choice for choice in choices if choice is not None]
+            if not choices:
+                raise RuntimeError(
+                    f"Every inference policy failed for {checkpoint['checkpoint']}"
                 )
-            )
-        # A policy whose every trial failed (and was skipped) has no candidate.
-        choices = [choice for choice in choices if choice is not None]
-        if not choices:
-            raise RuntimeError(
-                f"Every inference policy failed for {checkpoint['checkpoint']}"
-            )
-        choose = max if direction == "maximize" else min
-        return choose(choices, key=lambda r: r["score"])
+            choose = max if direction == "maximize" else min
+            winners[budget] = choose(choices, key=lambda r: r["score"])
+            if budget == budgets[0] and evaluation.get("extra_test_nfe"):
+                winners["policies"] = {c["policy"]["name"]: c for c in choices}
+        first = winners[budgets[0]]
+        if "policies" in winners:
+            first = {**first, "policy_winners": winners["policies"]}
+        if len(budgets) == 1:
+            return first
+        return {**first, "budgets": {str(b): winners[b] for b in budgets}}
 
     def train_candidate(parameters, output):
         output.mkdir(parents=True, exist_ok=True)
@@ -187,29 +276,80 @@ def _run_case(spec, root, concurrency, retry_skipped=False):
         )
     save(root / "selected.json", winner)
     # No final evaluation occurs until both levels and sampler selection finish.
-    final_path = root / "final/result.json"
-    if not final_path.exists():
-        verify_checkpoint(winner["checkpoint"])
+    for budget in budgets:
+        selection = winner if len(budgets) == 1 else winner["budgets"][str(budget)]
+        final_dir = budget_directory(root / "final", budget)
+        final_path = final_dir / "result.json"
+        if final_path.exists():
+            continue
+        verify_checkpoint(selection["checkpoint"])
         final = {
             **validation,
+            "nfe": budget,
             "dataset": evaluation.get(
                 "test_dataset", validation.get("dataset", "validation")
             ),
             "indices": evaluation["test_indices"],
             "seeds": evaluation["test_seeds"],
         }
+        final.pop("two_stage", None)
+        final.update(test_settings(evaluation, final))
         result = execute(
             "evaluate",
             {
-                "checkpoint": winner["checkpoint"],
-                "policy": winner["policy"],
-                "parameters": winner["inference_parameters"],
+                "checkpoint": selection["checkpoint"],
+                "policy": selection["policy"],
+                "parameters": selection["inference_parameters"],
                 "evaluation": final,
                 "resources": resources,
             },
-            root / "final",
+            final_dir,
         )
-        save(final_path, {**result, "selection": winner, "source": source_identity()})
+        save(final_path, {**result, "selection": selection, "source": source_identity()})
+    extra_indices, extra_seeds = extra_test_subset(evaluation)
+    for budget in evaluation.get("extra_test_nfe", []):
+        for name, selection in winner["policy_winners"].items():
+            folder = root / "final-extra" / f"nfe-{budget}" / name
+            if (folder / "result.json").exists():
+                continue
+            verify_checkpoint(selection["checkpoint"])
+            final = {
+                **validation,
+                "nfe": budget,
+                "dataset": evaluation.get(
+                    "test_dataset", validation.get("dataset", "validation")
+                ),
+                "indices": extra_indices,
+                "seeds": extra_seeds,
+            }
+            final.pop("two_stage", None)
+            final.update(test_settings(evaluation, final))
+            if evaluation.get("extra_test_overrides"):
+                final["overrides"] = {
+                    **final.get("overrides", {}),
+                    **evaluation["extra_test_overrides"],
+                }
+            result = execute(
+                "evaluate",
+                {
+                    "checkpoint": selection["checkpoint"],
+                    "policy": selection["policy"],
+                    "parameters": selection["inference_parameters"],
+                    "evaluation": final,
+                    "resources": resources,
+                },
+                folder,
+            )
+            save(
+                folder / "result.json",
+                {
+                    **result,
+                    "nfe": budget,
+                    "measurement": "extra_test_nfe",
+                    "selection": selection,
+                    "source": source_identity(),
+                },
+            )
     return winner
 
 
@@ -246,8 +386,13 @@ def main():
     )
     args = parser.parse_args()
     if args.check:
-        rows, errors = check_manifest(json.loads(args.manifest.read_text()), args.output)
-        print_check(rows, errors)
+        specs = json.loads(args.manifest.read_text())
+        rows, errors = check_manifest(specs, args.output)
+        valid = {row[0] for row in rows}
+        costs = {
+            s["name"]: generation_cost(s) for s in specs if s.get("name") in valid
+        }
+        print_check(rows, errors, costs)
         raise SystemExit(1 if errors else 0)
     if args.output is None:
         parser.error("--output is required")

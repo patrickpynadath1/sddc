@@ -96,10 +96,29 @@ block naming an Optuna sampler; options go to its constructor unchanged:
 
 ```python
 "search": {"algorithm": "tpe"}                                   # default
-"search": {"algorithm": "tpe", "n_startup_trials": 4, "constant_liar": True}
+"search": {"algorithm": "tpe", "multivariate": True, "group": True}
+"search": {"algorithm": "gp"}                                    # Gaussian-process BO
 "search": {"algorithm": "random"}
 "search": {"algorithm": "qmc", "scramble": True}                 # quasi-random
 ```
+
+`gp` runs Optuna's `GPSampler` for small continuous spaces. Use `when: {key: value}` in `space` to suggest a parameter only when an earlier parameter matches, and include `algorithm.predictor.top_p` to tune nucleus filtering.
+
+### Two-stage selection and pooled seeds
+
+Add `two_stage` to `evaluation` to re-score each policy's top candidates on disjoint validation prompts before picking a winner:
+
+```python
+"two_stage": {
+    "stage1": 64,
+    "stage2": 256,
+    "finalists": 3,
+    "stage2_seeds": [2041],
+    "stage2_bootstrap": 200,  # optional; requires score.per_example
+}
+```
+
+Optuna scores every trial on the first `stage1` prompts of `tuning_indices`. Each policy's top `finalists` are then re-scored on the next disjoint `stage2` prompts using `stage2_seeds`, and the highest-ranked stage-2 candidate wins across policies. For distributional metrics such as [MAUVE](../tasks/mauve.md), set `score.pool_seeds: true` to pool all seeds' records into one sample before scoring. If you need test-only metrics or extra NFE sweeps, set `test_score`, `test_overrides`, or `extra_test_nfe` in `evaluation`; selection never reads them.
 
 The default is Optuna's `TPESampler` with its default options, which is what
 every existing protocol used. With 16 trials, TPE spends its first 10

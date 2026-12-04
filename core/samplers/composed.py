@@ -121,14 +121,14 @@ class ComposedSampler:
             "this sampler requires a token probability predictor; "
             "SEDD log scores need inference/sampler=analytic",
         )
-        requirements.require(
-            not (
-                isinstance(predictor, PlugInParameterization)
-                and (self.commitment != "none" or self.transition.requires_tokens)
-            ),
-            "plug-in uniform estimates are not clean-token posteriors; "
-            "use inference/sampler=uniform_ancestral or uniform_entropy_bounded",
-        )
+        convert_plugin = isinstance(predictor, PlugInParameterization)
+        if convert_plugin:
+            requirements.require(
+                predictor.can_convert_to_posterior(algo.views),
+                "plug-in uniform estimates require a view that converts them to a "
+                "clean-token posterior; use inference/sampler=uniform_ancestral or "
+                "uniform_entropy_bounded",
+            )
         self.transition.validate(algo.views, self.commitment)
         if self.churn is not None:
             self.churn.validate(algo.views, self.commitment)
@@ -146,6 +146,10 @@ class ComposedSampler:
         times = torch.linspace(
             1, self.epsilon, self.steps + 1, device=prompt_tokens.device, dtype=self.grid_dtype
         )
+        # A transition may reshape the grid (Ψ loop); the step count, hence NFE, is fixed.
+        warp = getattr(self.transition, "time_warp", None)
+        if warp is not None:
+            times = warp(algo, times, generated)
         points = algo.points(times[0].expand(batch), corruption_mask=generated)
         def initial(view, point):
             if self.prior_mode == "standard_normal":
@@ -189,13 +193,27 @@ class ComposedSampler:
                     continue
             time, next_time = times[index].expand(batch), times[index + 1].expand(batch)
             destination = algo.points(next_time, corruption_mask=generated)
-            logits = (
+            raw_logits = (
                 algo.greedy_prediction(states, source, time)
                 if self.transition_prediction == "greedy"
                 else algo.sampling_prediction(states, source, time)
             )
+            logits = (
+                predictor.to_posterior(raw_logits, algo.views, states, source)
+                if convert_plugin
+                else raw_logits
+            )
             probabilities = logits.to(self.precision).exp()
-            selected = self.positions(probabilities, active)
+            native_probabilities = (
+                raw_logits.to(self.precision).exp() if convert_plugin else None
+            )
+            selected = (
+                self.positions(
+                    probabilities, active, step=index, steps=self.steps, generated=generated
+                )
+                if getattr(self.positions, "scheduled", False)
+                else self.positions(probabilities, active)
+            )
             clean = self.tokens(logits, probabilities)
             next_output = (
                 output if clean is None else torch.where(selected, clean, output)
@@ -209,6 +227,23 @@ class ComposedSampler:
             )
             released = committed & generated & ~selected & ~complete[:, None]
             updated = []
+            # A transition may draw choices shared by all views once per step (Ψ).
+            shared = (
+                {
+                    "step": self.transition.prepare(
+                        algo.views,
+                        logits,
+                        probabilities,
+                        source,
+                        destination,
+                        generated,
+                        time=time,
+                        next_time=next_time,
+                    )
+                }
+                if callable(getattr(self.transition, "prepare", None))
+                else {}
+            )
             for view, state, pt, ps in zip(algo.views, states, source, destination):
                 value = self.transition(
                     view,
@@ -222,6 +257,8 @@ class ComposedSampler:
                     prompt_tokens=prompt_tokens,
                     released=released,
                     previous_tokens=output,
+                    native_probabilities=native_probabilities,
+                    **shared,
                 )
                 if self.commitment == "none":
                     value = select_state(selected, value, state)
@@ -281,19 +318,25 @@ class ComposedSampler:
                 raise RuntimeError("masked hybrid EB exhausted steps before completion")
             time = times[-1].expand(batch)
             points = algo.points(time, corruption_mask=generated)
-            prediction = (
+            raw_prediction = (
                 algo.greedy_prediction(states, points, time)
                 if self.final_prediction == "greedy"
                 else algo.sampling_prediction(states, points, time)
             )
             if self.final_denoise == "reverse":
                 final_tokens = self._reverse_to_clean(
-                    algo, states, prediction, points, time, generated
+                    algo, states, raw_prediction, points, time, generated
                 )
-            elif self.final_denoise == "greedy":
-                final_tokens = prediction.argmax(-1)
             else:
-                final_tokens = torch.distributions.Categorical(logits=prediction).sample()
+                prediction = (
+                    predictor.to_posterior(raw_prediction, algo.views, states, points)
+                    if convert_plugin
+                    else raw_prediction
+                )
+                if self.final_denoise == "greedy":
+                    final_tokens = prediction.argmax(-1)
+                else:
+                    final_tokens = torch.distributions.Categorical(logits=prediction).sample()
             nfe += 1
             if self.commitment == "none":
                 output = final_tokens

@@ -16,7 +16,7 @@ from omegaconf import OmegaConf
 
 from .budget import sampler_steps
 from .configuration import capture_runtime_paths
-from .nested_tuning import validate
+from .nested_tuning import nfe_budgets, validate
 
 
 def load_evaluation(path, task_name):
@@ -61,7 +61,7 @@ def prepare_case(config):
     budget_parameter = metadata.get("sampler_budget_parameter", "steps")
     if budget_parameter is not None:
         config.sampler[budget_parameter] = sampler_steps(
-            config, sampler, evaluation["nfe"]
+            config, sampler, nfe_budgets(evaluation)[0]
         )
     recipe = {
         key: None
@@ -90,7 +90,23 @@ def prepare_case(config):
     # Fail at export, not on a worker, if anything is unresolved.
     OmegaConf.to_container(config, resolve=True, throw_on_missing=True)
     policies = []
-    for policy in metadata["inference"]:
+    # ``extra_inference`` maps names to policies, so several policy files can each add
+    # one (Hydra merges mappings; lists would replace each other).
+    extra = [
+        {"name": name, **policy}
+        for name, policy in (metadata.get("extra_inference") or {}).items()
+        if policy is not None
+    ]
+    # ``inference_overrides`` sets fields of named policies (e.g. their Optuna ``search``
+    # or ``initial_points``) without copying a shared policy set.
+    overrides = metadata.get("inference_overrides") or {}
+    unknown = set(overrides) - {p["name"] for p in metadata["inference"] + extra}
+    if unknown:
+        raise ValueError(
+            f"inference_overrides names unknown policies: {sorted(unknown)}"
+        )
+    for policy in metadata["inference"] + extra:
+        policy.update(overrides.get(policy["name"]) or {})
         native = policy.get("sampler") or OmegaConf.to_container(
             config.sampler, resolve=True
         )
@@ -105,6 +121,10 @@ def prepare_case(config):
         wandb=None if config.wandb is None else OmegaConf.to_container(config.wandb),
         resources=metadata["local"]["resources_per_job"],
     )
+    # Optional manifest order (lower first, e.g. the longest tasks): execution only.
+    priorities = metadata.get("case_priority") or {}
+    if metadata["task_name"] in priorities:
+        case["priority"] = int(priorities[metadata["task_name"]])
     validate(case)
     destination.mkdir(parents=True)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -123,6 +143,8 @@ def collect(output):
         cases.append(case)
     if not cases:
         raise ValueError("No prepared cases")
+    # Cases with a priority run in that order; the rest keep name order after them.
+    cases.sort(key=lambda c: (c.get("priority", float("inf")), c["name"]))
     if len({c["name"] for c in cases}) != len(cases):
         raise ValueError("Duplicate case names")
     (output / "manifest.json").write_text(json.dumps(cases, indent=2) + "\n")
