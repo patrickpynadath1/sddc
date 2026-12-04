@@ -1,106 +1,64 @@
 # SDDC documentation
 
-SDDC (Some DLM Design Choices) supports controlled experiments on diffusion language model recipes. Its
-purpose is to make component choices and their interactions explicit, not to
-prescribe one diffusion algorithm or provide a large-scale pretraining stack.
+SDDC (Some DLM Design Choices) supports controlled experiments on diffusion language model recipes. Documentation is organized by the four [Diátaxis](https://diataxis.fr/) types—pick the one that matches what you need right now.
 
-## The recipe
+## 1. Tutorial (learn by doing)
 
-Read the [recipe overview](concepts/recipe.md), then its three parts:
+- [Getting started](getting-started.md): install with `uv`, verify your environment, and run a CPU smoke test.
 
-1. [Information path](concepts/information-path.md): representation, corruption
-   process, and noise schedule.
-2. [Denoising task](concepts/denoising-task.md): backbone, output parameterization,
-   objective, and training time sampler.
-3. [Inference settings](concepts/inference-settings.md): initialization, inference
-   time/noise grid, update rule, and terminal decoding.
+## 2. How-to guides (accomplish a task)
 
-[Modifiers](concepts/recipe.md#modifiers-across-the-three-parts) explain how
-self-conditioning, multiple views, insertion/deletion, and block diffusion affect
-these choices. Compatible component composition is the goal; arbitrary combinations
-are not guaranteed to be mathematically valid.
-
-## Start here
-
-- [Getting started](getting-started.md): install with uv and run a CPU smoke test.
-- [Architecture](concepts/architecture.md): ownership and training/generation flow.
-- [Component contracts](concepts/component-contracts.md): states, predictions, masks,
-  and compatible mathematical meanings.
-- [Configuration](concepts/configuration.md): compose a method, task, and sampler.
-
-## Run experiments
-
-Start with [experiments, cases, studies, and runs](guides/experiments.md).
-A manifest lists cases; each case can contain nested Optuna studies. Both training
-and inference choices are selected on validation before final evaluation.
-
-- [Nested training and inference tuning](guides/nested-tuning.md), including
-  inference-only tuning of a fixed checkpoint
-
+### Run training, sampling, and sweeps
+- [Input reliability study](../experiments/input-reliability/README.md): reproduce the 14-recipe coding-theory study and Sudoku hint ladder.
+- [Experiments, cases, studies, and runs](guides/experiments.md)
+- [Nested training and inference tuning](guides/nested-tuning.md): Optuna training/sampler search, GP/TPE, two-stage confirmation, and pooled-seed scoring.
+- [Preparing sweeps](guides/programmatic-sweeps.md)
+- [Frontier sweeps](guides/frontier-sweeps.md)
 - [Training](guides/training.md)
 - [Sampling and evaluation](guides/sampling-and-evaluation.md)
 - [Small-task evaluation suite](guides/evaluation-suite.md)
-- [Preparing sweeps](guides/programmatic-sweeps.md)
-- [Frontier sweeps](guides/frontier-sweeps.md)
 - [Checkpointing](guides/checkpointing.md)
 - [Distributed training](guides/distributed-training.md)
 - [Remote execution on a GPU server](guides/remote-execution.md)
-
-## Component reference
-
-| Recipe part | Component references |
-| --- | --- |
-| Information path | [Representations](components/representations.md), [processes](components/processes.md), [noise schedules](components/noise-schedules.md) |
-| Denoising task | [Backbones/models](components/models.md), [output parameterizations](components/predictors.md), [objectives](components/objectives.md), [training time sampling](components/time-sampling.md) |
-| Inference settings | [Samplers](components/samplers.md) (including [Ψ-samplers](components/psi-sampler.md)), with compatible process updates and predictor shaping |
-| Coordination | [Algorithms](components/algorithms.md) connect the components; [architecture](concepts/architecture.md) describes execution ownership |
-
-Architectural/sequence modifiers have dedicated references:
-[self-conditioning](modifiers/self-conditioning.md),
-[block diffusion](modifiers/block-diffusion.md), and
-[insertion/deletion and variable-length diffusion](modifiers/variable-length.md).
-
-## Architecture
-
-- [Models](components/models.md): ModularDiT slots, block sublayers and depth mixing.
 - [Encoder/decoder wrappers and caching](guides/encoder-decoder.md)
 
-## Method recipes
-
-- [Runnable paper presets](guides/paper-recipes.md): configuration names, adaptations and limits.
-
-- [BlockGen fixed-block recipes](methods/blockgen.md): masked/uniform baselines and full-method limitations.
-- [Discrete diffusion](methods/discrete-diffusion.md): MDLM, uniform, SEDD, DUO, D3PM.
-- [GIDD mask/uniform corruption](methods/gidd.md): a single-view mixture with a CE baseline.
-- [Gaussian diffusion](methods/gaussian-diffusion.md): one-hot/embedding recipes.
-- [Spherical flow matching](methods/spherical-flow-matching.md)
-- [Rank-linear schedules](methods/rank-linear-schedules.md): simplex and spherical calibration.
-- [vMF spherical flows](methods/vmf-spherical-flows.md)
-- [Simplex diffusion](methods/simplex-diffusion.md)
-- [Blurring diffusion](methods/blurring-diffusion.md) and
-  [sequence-adaptive PCA blurring](methods/pca-blurring.md)
-- [Insertion and deletion](methods/insertion.md)
-- [RePlaid](methods/replaid.md)
-- [Autoregressive and permuted autoregressive](methods/autoregressive.md)
-- [Hybrids](methods/hybrids.md): parallel noisy views of the same clean sequence.
-
-## Tasks
-
-See [task conventions](tasks/overview.md), then
-[Sudoku](tasks/sudoku.md), [Text8](tasks/text8.md),
-[N-Queens](tasks/nqueens.md), [TinyStories](tasks/tinystories.md) ([MAUVE](tasks/mauve.md)),
-[Mazes](tasks/maze.md), [OpenWebText](tasks/openwebtext.md), or [TinyGSM](tasks/tinygsm.md).
-
-## Extend and assess
-
+### Extend SDDC
 - [Add a component](extending/adding-a-component.md)
 - [Add a method](extending/adding-a-method.md)
 - [Add a task](extending/adding-a-task.md)
+
+## 3. Reference (look up exact interfaces and configs)
+
+### Components
+| Recipe part | References |
+| --- | --- |
+| Information path | [Representations](components/representations.md), [processes](components/processes.md), [noise schedules](components/noise-schedules.md) |
+| Denoising task | [Models](components/models.md), [predictors](components/predictors.md), [objectives](components/objectives.md), [time sampling](components/time-sampling.md) |
+| Inference settings | [Samplers](components/samplers.md), [Ψ-samplers](components/psi-sampler.md) |
+| Coordination | [Algorithms](components/algorithms.md) |
+| Modifiers | [Self-conditioning](modifiers/self-conditioning.md), [block diffusion](modifiers/block-diffusion.md), [variable-length / insertion](modifiers/variable-length.md) |
+
+### Method presets
+- [Runnable paper presets](guides/paper-recipes.md)
+- [Discrete diffusion](methods/discrete-diffusion.md) (MDLM, uniform, SEDD, DUO, D3PM), [GIDD](methods/gidd.md), [BlockGen](methods/blockgen.md)
+- [Gaussian diffusion](methods/gaussian-diffusion.md), [RePlaid](methods/replaid.md), [Simplex diffusion](methods/simplex-diffusion.md), [Spherical flow matching](methods/spherical-flow-matching.md), [vMF spherical flows](methods/vmf-spherical-flows.md), [Rank-linear schedules](methods/rank-linear-schedules.md)
+- [Blurring diffusion](methods/blurring-diffusion.md), [PCA blurring](methods/pca-blurring.md)
+- [Hybrids](methods/hybrids.md), [Insertion and deletion](methods/insertion.md), [Autoregressive and permuted AR](methods/autoregressive.md)
+
+### Tasks and metrics
+- [Task conventions](tasks/overview.md)
+- [Sudoku](tasks/sudoku.md), [Text8](tasks/text8.md), [TinyStories](tasks/tinystories.md), [MAUVE](tasks/mauve.md)
+- [N-Queens](tasks/nqueens.md), [Mazes](tasks/maze.md), [OpenWebText](tasks/openwebtext.md), [TinyGSM](tasks/tinygsm.md)
+
+### Validation
+- [Compatibility matrix](validation/compatibility.md) (generated from CPU smoke runs)
 - [Coverage and limitations](validation/coverage.md)
-- [Compatibility of families, samplers and modifiers](validation/compatibility.md) (generated)
 - [Recorded results on earlier code](validation/reproduction-results.md)
 
-An available config does not establish benchmark parity. The validation pages
-separate execution checks from numerical comparisons and trained-model results.
-Generated artifacts under `core/outputs/` and cached datasets are local, ignored
-files; a clean clone does not contain them.
+## 4. Explanation (understand the design)
+
+- [Recipe overview](concepts/recipe.md): the three recipe parts and cross-cutting modifiers.
+- [Information path](concepts/information-path.md), [denoising task](concepts/denoising-task.md), [inference settings](concepts/inference-settings.md).
+- [Architecture](concepts/architecture.md): ownership boundaries across training and generation.
+- [Component contracts](concepts/component-contracts.md): tensor semantics, masks, prediction domains, and `IncompatibleRecipeError`.
+- [Configuration](concepts/configuration.md): how Hydra groups compose a recipe, task, and sampler.

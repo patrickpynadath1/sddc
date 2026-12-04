@@ -81,7 +81,7 @@ def count_solutions(grid, cap):
     if all(grid):
         return 1
     cand = candidates(grid)
-    i = min((i for i in range(81) if not grid[i]), key=lambda i: bin(cand[i]).count("1"))
+    i = min((i for i in range(81) if not grid[i]), key=lambda i: cand[i].bit_count())
     total = 0
     for d in range(1, 10):
         if cand[i] >> d & 1:

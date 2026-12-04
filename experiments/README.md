@@ -8,6 +8,7 @@ the analysis script. Most cells are a single training seed, so expect seed noise
 
 | Example | Question | Sweep |
 | --- | --- | --- |
+| [input-reliability](input-reliability/) | How do input reliability, self-conditioning, and hybrids interact across 14 recipes and 3 tasks? | `+sweep=input_reliability_{discrete,continuous,hybrids}` |
 | [sc-vs-depth](sc-vs-depth/) | Is self-conditioning just a deeper network? | `+sweep=sc_vs_depth` |
 | [sc-sampler-choice](sc-sampler-choice/) | Does self-conditioning change how the model should be sampled? | analysis of `sc_vs_depth`'s runs |
 | [tokenizer-ladder](tokenizer-ladder/) | Does the tokenizer change the picture? | `+sweep=tokenizer_ladder` |

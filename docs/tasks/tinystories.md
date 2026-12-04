@@ -70,10 +70,13 @@ continuations only, stopping at the first EOS:
   saved. Use `uv run --extra scoring` and set `task.calculate_bleu=true`. This compares
   a continuation against the one observed ending, so valid alternative stories
   can score poorly. It is a secondary overlap diagnostic, not coherence accuracy.
+- Optional **MAUVE** (`+task/mauve=tinystories_33m task.primary_metric=mauve`), comparing
+  generated continuations against prompt-matched references on `roneneldan/TinyStories-33M`
+  (and optional `gpt2-large`) features; see [MAUVE](mauve.md).
 
 `termination_rate` is a placeholder primary **diagnostic**, not a quality score.
-Do not select the best generator using EOS rate alone. Judge quality and diversity
-together, and report identical generation budgets/sample counts.
+Use `primary_metric=mauve` for model and sampler selection on TinyStories, and report
+identical generation budgets and sample counts.
 
 Each saved result includes stable source-hash IDs, prompt, generated continuation,
 reference continuation, reconstructed story, lengths and degeneration diagnostics.

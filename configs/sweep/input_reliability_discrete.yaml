@@ -1,0 +1,29 @@
+# @package _global_
+# Input-reliability study (discrete arm): 2 discrete recipes x {no SC, SC} x 3 tasks = 12 cases.
+# Masked and posterior-uniform diffusion with uniform time sampling, tuned over 8 samplers at 128 NFE.
+defaults:
+- /experiment: corruption_factorial
+- common
+- input_reliability_protocol
+- /ablation_path: masked_elbo
+- /modifiers/feedback: none
+- /inference/inference_policies: [hybrid_renoising, eb_churn, psi, psi_corruption]
+- override /task: battery/sudoku_hard
+- _self_
+checkpoint:
+  every_n_steps: 1000
+data:
+  allowed_ids_path: ${data.cache_dir}/allowed_ids.json
+preparation:
+  name: input-reliability-discrete
+  output: ${oc.env:SDDC_STORAGE_ROOT,${oc.env:HOME}/.cache/sddc}/plans/input-reliability-discrete
+  family: input_reliability_discrete
+  recipe_name: ${preparation.path_name}-${preparation.feedback_name}
+  wandb:
+    project: input-reliability
+hydra:
+  sweeper:
+    params:
+      task: battery/sudoku_hard,battery/text8,battery/tinystories_bpe
+      ablation_path: masked_elbo,uniform
+      modifiers/feedback: none,expected_embedding

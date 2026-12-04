@@ -1,0 +1,21 @@
+# @package _global_
+# Shared evaluation and tuning protocol for the input-reliability study
+# (experiments/input-reliability): 128 NFE, two-stage 64/256 validation selection,
+# GP Bayesian optimization for native / eb_greedy / renoising / eb_churn,
+# multivariate TPE for psi / psi_corruption / anchoring, and TinyStories MAUVE.
+preparation:
+  evaluation_file: experiments/input-reliability/evaluation/${preparation.task_name}.json
+  evaluation:
+    nfe: 128
+  inference_overrides:
+    native: {search: {algorithm: gp}}
+    eb_greedy: {search: {algorithm: gp}}
+    renoising: {search: {algorithm: gp}}
+    native_greedy:
+      initial_points: [{sampler.final_denoise: greedy}, {sampler.final_denoise: sample}]
+    renoising_greedy:
+      initial_points: [{sampler.final_denoise: greedy}, {sampler.final_denoise: sample}]
+  case_priority:
+    tinystories-bpe-10000: 0
+    text8: 1
+    sudoku_hard: 2

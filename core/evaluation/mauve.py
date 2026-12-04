@@ -31,7 +31,7 @@ REFERENCE_IMPLEMENTATION = "mauve-text 0.4.0 compute_mauve defaults; sklearn k-m
 
 def auto_buckets(n_p, n_q):
     """mauve-text's default bucket count."""
-    return max(2, int(round(min(n_p, n_q) / 10)))
+    return max(2, round(min(n_p, n_q) / 10))
 
 
 def _canonical(features):

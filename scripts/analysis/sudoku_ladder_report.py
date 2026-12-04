@@ -31,8 +31,10 @@ def label(case):
 
 
 def main(summary_path, spec_path):
-    rows = json.load(open(summary_path))
-    spec = {c["case"]: c for c in json.load(open(spec_path))}
+    with open(summary_path) as handle:
+        rows = json.load(handle)
+    with open(spec_path) as handle:
+        spec = {c["case"]: c for c in json.load(handle)}
     fracs = sorted({r["fraction"] for r in rows}, reverse=True)
     by = defaultdict(dict)
     for r in rows:

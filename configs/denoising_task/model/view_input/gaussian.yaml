@@ -1,5 +1,5 @@
 # @package view_input
 _target_: core.models.inputs.EmbeddedProjectionInput
 _partial_: true
-state_dim: 128
+state_dim: 512
 preconditioning: gaussian

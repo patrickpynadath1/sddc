@@ -1,0 +1,33 @@
+# @package _global_
+# Input-reliability study (hybrid arm): 2 discrete x 4 continuous x {no SC, SC} x 3 tasks = 48 cases.
+# Each hybrid pairs one discrete view (masked or posterior uniform) with one continuous view
+# (512-dim Gaussian, simplex, spherical, or vMF) under a CDCD learned schedule, tuned over 8 samplers.
+defaults:
+- /experiment: corruption_factorial
+- common
+- input_reliability_protocol
+- /ablation_path: gaussian
+- /information_path/discrete_view: masked
+- /modifiers/feedback: none
+- /inference/inference_policies: [hybrid_renoising, eb_churn, psi, psi_corruption]
+- override /information_path/path_schedule: cdcd
+- override /task: battery/sudoku_hard
+- _self_
+checkpoint:
+  every_n_steps: 1000
+data:
+  allowed_ids_path: ${data.cache_dir}/allowed_ids.json
+preparation:
+  name: input-reliability-hybrids
+  output: ${oc.env:SDDC_STORAGE_ROOT,${oc.env:HOME}/.cache/sddc}/plans/input-reliability-hybrids
+  family: input_reliability_hybrids
+  recipe_name: ${preparation.discrete_name}-${preparation.path_name}-${preparation.feedback_name}
+  wandb:
+    project: input-reliability
+hydra:
+  sweeper:
+    params:
+      task: battery/sudoku_hard,battery/text8,battery/tinystories_bpe
+      information_path/discrete_view: masked,uniform
+      ablation_path: gaussian,simplex,spherical,spherical_vmf
+      modifiers/feedback: none,expected_embedding

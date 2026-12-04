@@ -33,7 +33,8 @@ not an observed discrete token and must not receive absorbing constraints.
 [PosteriorParameterization](../../core/parameterizations/posterior.py) exposes
 `training_posterior`, `sampling_posterior`, and `greedy_posterior`;
 [PlugInParameterization](../../core/parameterizations/plug_in.py) has corresponding
-`*_plugin` endpoints. Both expose `probabilities` and `entropy` for consumers of
+`*_plugin` endpoints plus `can_convert_to_posterior` and `to_posterior` (which delegates
+to `UniformProcess.posterior_from_plug_in` for exact Bayes conversion $p(x_0 \mid z_t) \propto q(z_t \mid x_0) x_\theta(x_0)$ inside `ComposedSampler`). Both expose `probabilities` and `entropy` for consumers of
 their respective domains.
 
 1. Optional softcap applies `c * tanh(logits / c)`, with positive finite `c`.

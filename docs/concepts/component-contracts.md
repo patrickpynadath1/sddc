@@ -51,7 +51,7 @@ an absorbing mask is appended, already native to the tokenizer, or absent.
 | Family | Meaning and consumer |
 | --- | --- |
 | Posterior | Clean-token distribution conditioned on noisy state(s); used by posterior-based reverse transitions and posterior means. |
-| Plug-in | Normalized estimate used in the uniform/DUO plug-in equations; not an unconstrained clean-token posterior. |
+| Plug-in | Normalized estimate used in the uniform/DUO plug-in equations; `PlugInParameterization.to_posterior` converts it to $p(x_0 \mid z_t)$ via Bayes' rule for `ComposedSampler` policies (EB, forward re-noising, Ψ, random anchoring). |
 | Score | Score-ratio parameterization for SEDD; not automatically usable as posterior probabilities. |
 | Gaussian-prior correction | Combines neural logits with a state-dependent representation prior before forming a posterior. |
 

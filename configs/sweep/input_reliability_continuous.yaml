@@ -1,0 +1,31 @@
+# @package _global_
+# Input-reliability study (continuous arm): 4 continuous recipes x {no SC, SC} x 3 tasks = 24 cases.
+# Gaussian (512-dim embedding), simplex, spherical, and vMF with CDCD learned schedules,
+# tuned over 10 samplers (8 shared + anchor_native, anchor_renoising) at 128 NFE.
+defaults:
+- /experiment: corruption_factorial
+- common
+- input_reliability_protocol
+- /ablation_path: gaussian
+- /modifiers/feedback: none
+- /inference/inference_policies: [hybrid_renoising, eb_churn, psi, psi_corruption, anchoring]
+- override /information_path/path_schedule: cdcd
+- override /task: battery/sudoku_hard
+- _self_
+checkpoint:
+  every_n_steps: 1000
+data:
+  allowed_ids_path: ${data.cache_dir}/allowed_ids.json
+preparation:
+  name: input-reliability-continuous
+  output: ${oc.env:SDDC_STORAGE_ROOT,${oc.env:HOME}/.cache/sddc}/plans/input-reliability-continuous
+  family: input_reliability_continuous
+  recipe_name: ${preparation.path_name}-${preparation.feedback_name}
+  wandb:
+    project: input-reliability
+hydra:
+  sweeper:
+    params:
+      task: battery/sudoku_hard,battery/text8,battery/tinystories_bpe
+      ablation_path: gaussian,simplex,spherical,spherical_vmf
+      modifiers/feedback: none,expected_embedding
