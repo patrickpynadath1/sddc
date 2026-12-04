@@ -66,19 +66,29 @@ def test_composed_sampler_rejects_sedd_even_under_block_diffusion():
         bd.generate(ComposedSampler(steps=2), prompt, mask)
 
 
-def test_composed_sampler_rejects_plugin_with_commitment_or_forward_corruption():
+def test_composed_sampler_converts_uniform_plugin_and_rejects_unconvertible_plugin():
+    from types import SimpleNamespace
+
     algo = _algo("uniform_diffusion")
     prompt, mask = _prompt(algo)
+    for sampler in (
+        ComposedSampler(steps=2, tokens=TokenSelection("sample"), commitment="freeze"),
+        ComposedSampler(
+            steps=2, tokens=TokenSelection("sample"), transition=ForwardCorruption()
+        ),
+    ):
+        out, _ = sampler.sample(algo, prompt, mask)
+        assert torch.equal(out[mask], prompt[mask])
+    # A plug-in predictor without a process-level Bayes conversion is still refused.
+    unconvertible = SimpleNamespace(
+        views=[SimpleNamespace(process=AbsorbingProcess(mask_index=8))],
+        points=algo.points,
+        predictor=algo.predictor,
+    )
     with pytest.raises(IncompatibleRecipeError):
         ComposedSampler(
             steps=2, tokens=TokenSelection("sample"), commitment="freeze"
-        ).sample(algo, prompt, mask)
-    with pytest.raises(IncompatibleRecipeError):
-        ComposedSampler(
-            steps=2,
-            tokens=TokenSelection("sample"),
-            transition=ForwardCorruption(),
-        ).sample(algo, prompt, mask)
+        ).sample(unconvertible, prompt, mask)
 
 
 def test_autoregressive_sampler_rejects_permuted_ar():

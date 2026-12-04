@@ -1,9 +1,15 @@
 # Does self-conditioning change how the model should be sampled?
 
 In [sc-vs-depth](../sc-vs-depth/), self-conditioning (SC) looks like it hurts the
-discrete models on text8. This example asks whether that is a property of the model
-or of the sampler: which of the five sampler policies wins for each model, and what the
-SC / 8-layer / 16-layer comparison looks like when every model uses the same sampler.
+discrete models on text8 under the older five-sampler protocol (`hybrid_renoising`,
+TinyStories BLEU). This example asks whether that is a property of the model or of the
+sampler: which of the five sampler policies wins for each model, and what the SC /
+8-layer / 16-layer comparison looks like when every model uses the same sampler.
+
+> **Protocol note:** `expected.csv` here matches [sc-vs-depth](../sc-vs-depth/)'s earlier
+> five-sampler protocol. For the published 8–10 sampler coding-theory study (adding
+> `eb_churn`, `psi`, `psi_corruption`, anchoring, two-stage selection, and TinyStories
+> MAUVE), see [experiments/input-reliability/](../input-reliability/README.md).
 
 ## Analysis only
 

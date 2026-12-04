@@ -58,7 +58,9 @@ def mauve_from_histograms(p, q, scaling_factor=5, curve_points=25):
         curve.append([_kl(q, r), _kl(p, r)])
     curve.append([np.inf, 0])
     x, y = np.exp(-scaling_factor * np.asarray(curve)).T
-    first, second = np.argsort(x), np.argsort(y)
+    # Break ties along the monotone upper envelope so identical histograms always score 1.0.
+    first = np.lexsort((-y, x))
+    second = np.lexsort((-x, y))
     return float(0.5 * (auc(x[first], y[first]) + auc(y[second], x[second])))
 
 

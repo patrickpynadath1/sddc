@@ -3,9 +3,17 @@
 Self-conditioning (SC) runs the network twice per training step, so part of its gain
 could just be extra depth. This example compares an 8-layer model with SC against a
 16-layer model without it, both against the same 8-layer baseline, for three corruption
-processes on three tasks. It is the first question of the post's section
-"Self Conditioning: What does it do?". The second question,
+processes on three tasks. The companion analysis,
 [sc-sampler-choice](../sc-sampler-choice/), reads the same runs.
+
+> **Protocol note:** This sweep and its `expected.csv` record an earlier five-sampler
+> protocol (`hybrid_renoising`, 128-dim Gaussian embeddings, TinyStories BLEU), under
+> which SC appears to hurt on text8 because renoising collapses with SC. For the
+> published study in [Beyond Discrete vs. Continuous: Input Reliability in Diffusion
+> Language Models](https://patrickpynadath1.github.io/blog/beyond-discrete-vs-continuous/)—using
+> 8–10 tuned samplers (`eb_churn`, `psi`, `psi_corruption`, anchoring), two-stage 64/256
+> selection, 512-dim Gaussian embeddings, and TinyStories MAUVE—see
+> [experiments/input-reliability/](../input-reliability/README.md).
 
 "SC" means the model receives the expected embedding under its previous prediction
 (`modifiers/feedback=expected_embedding`, `self_conditioning.source=posterior_mean`).

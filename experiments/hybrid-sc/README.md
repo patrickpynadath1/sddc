@@ -40,5 +40,4 @@ for the grid.
 
 ## Results
 
-None yet; there are no published numbers for this question, so there is no `expected.csv`
-or `analyze.py` yet.
+This sweep uses the earlier five-sampler protocol (`hybrid_renoising`, TinyStories BLEU). The published hybrid results from [Beyond Discrete vs. Continuous: Input Reliability in Diffusion Language Models](https://patrickpynadath1.github.io/blog/beyond-discrete-vs-continuous/)—with 512-dim Gaussian embeddings, two-stage validation selection, eight tuned samplers (adding `eb_churn`, `psi`, and `psi_corruption`), and MAUVE on TinyStories—live in [experiments/input-reliability/](../input-reliability/README.md) (`expected.csv` and `analyze.py`).

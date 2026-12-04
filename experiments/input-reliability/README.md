@@ -43,9 +43,16 @@ uv run --locked --extra tuning --extra scoring python -m core.sweeps.nested_tuni
   $SDDC_STORAGE_ROOT/plans/input-reliability-discrete/manifest.json \
   --output $SDDC_STORAGE_ROOT/runs/input-reliability-discrete \
   --address auto --case-concurrency 4
+
+# 4. Compare results against the published numbers in expected.csv.
+uv run --locked python experiments/input-reliability/analyze.py \
+  $SDDC_STORAGE_ROOT/runs/input-reliability-discrete \
+  $SDDC_STORAGE_ROOT/runs/input-reliability-continuous \
+  $SDDC_STORAGE_ROOT/runs/input-reliability-hybrids \
+  --output $SDDC_STORAGE_ROOT/runs/input-reliability-analysis
 ```
 
-Repeat with `+sweep=input_reliability_continuous` and `+sweep=input_reliability_hybrids`.
+Repeat steps 1–3 with `+sweep=input_reliability_continuous` and `+sweep=input_reliability_hybrids`. Published test scores, stage-2 validation scores, winning policies, untuned native baselines, and pure-continuous anchoring scores for all 84 cells live in [expected.csv](expected.csv).
 
 ## Sudoku hint ladder
 

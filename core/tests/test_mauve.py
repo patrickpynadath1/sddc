@@ -58,6 +58,11 @@ class FakeFeaturizer:
 
 
 def test_identical_samples_score_one_and_separated_clouds_zero():
+    from core.evaluation.mauve import mauve_from_histograms
+
+    # Identical histograms create ties at x = 1 and y = 1; ordering must stay deterministic.
+    for hist in (np.array([0.5, 0.5]), np.array([0.2, 0.3, 0.5]), np.array([1.0, 0.0])):
+        assert mauve_from_histograms(hist, hist) == pytest.approx(1.0)
     p = cloud(300, 0)
     assert mauve_from_features(p, p.copy(), num_buckets=30)[0] == pytest.approx(1.0)
     assert mauve_from_features(p, cloud(300, 1), num_buckets=30)[0] > 0.9

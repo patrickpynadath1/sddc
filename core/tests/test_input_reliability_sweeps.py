@@ -143,3 +143,74 @@ def test_input_reliability_sweeps_compose_with_512d_embeddings_and_all_policies(
     for name in ("psi", "psi_corruption"):
         assert by_name[name]["search"]["algorithm"] == "tpe"
         assert by_name[name]["search"]["multivariate"] is True
+
+
+def test_expected_csv_and_analyze_script_cover_all_84_study_cells(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "input_reliability_analyze",
+        ROOT / "experiments/input-reliability/analyze.py",
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    expected = mod.load_expected()
+    assert len(expected) == 84
+    assert {k[0] for k in expected} == {"sudoku_hard", "text8", "tinystories"}
+    assert {k[1] for k in expected} == {
+        "masked",
+        "uniform",
+        "gaussian",
+        "simplex",
+        "spherical",
+        "vmf",
+        "masked+gaussian",
+        "masked+simplex",
+        "masked+spherical",
+        "masked+vmf",
+        "uniform+gaussian",
+        "uniform+simplex",
+        "uniform+spherical",
+        "uniform+vmf",
+    }
+
+    # Build a synthetic finished case directory and run analyze + comparison table.
+    case_dir = tmp_path / "sudoku_hard-masked-none-seed-1"
+    (case_dir / "training/candidates/abc/inference/psi").mkdir(parents=True)
+    (case_dir / "final").mkdir(parents=True)
+    (case_dir / "protocol.json").write_text(
+        json.dumps(
+            {
+                "spec": {
+                    "name": "sudoku_hard-masked-none-seed-1",
+                    "evaluation": {"direction": "maximize"},
+                    "inference": [{"name": "psi"}],
+                },
+                "config": {
+                    "benchmark": {"task_id": "sudoku_hard", "algorithm_name": "masked-none"}
+                },
+            }
+        )
+    )
+    (case_dir / "training/selected.json").write_text(
+        json.dumps({"checkpoint": str(case_dir / "training/candidates/abc/training/last.ckpt")})
+    )
+    (case_dir / "training/candidates/abc/inference/psi/selected.json").write_text(
+        json.dumps({"score": 0.91, "seed_scores": [0.91], "parameters": {"sampler.transition.eta": 0.02}})
+    )
+    (case_dir / "final/result.json").write_text(
+        json.dumps(
+            {
+                "score": 0.92,
+                "seed_scores": [0.91, 0.93],
+                "selection": {"policy": {"name": "psi"}},
+            }
+        )
+    )
+    rows = mod.analyze([tmp_path])
+    assert len(rows) == 1
+    assert rows[0]["policy"] == "psi_controller"
+    assert rows[0]["test"] == 0.92
+    table = mod.format_comparison(rows, expected)
+    assert "sudoku_hard" in table and "masked" in table and "psi_controller" in table
