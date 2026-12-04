@@ -1,9 +1,9 @@
 # TinyStories BPE tokenizers
 
-The five byte-level BPE tokenizers used by the tokenizer-ladder and BPE-10k experiments
-(vocabularies 260, 500, 1000, 5000, 10000). They are versioned here so a clone has them;
-`task=battery/tinystories_bpe` loads `bpe-<vocabulary_size>.json` from this directory by
-default.
+Five nested byte-level BPE tokenizers for TinyStories (vocabularies 260, 500, 1000, 5000,
+and 10000; `bpe-10000.json` is used by the `experiments/input-reliability` study). They
+are versioned here so a clone has them; `task=battery/tinystories_bpe` loads
+`bpe-<vocabulary_size>.json` from this directory by default.
 
 - Trained on all four training shards of `roneneldan/TinyStories` at revision
   `f54c09fd23315a6f9c86f9dc80f725de7d8f9c64` (`source-manifest.json` lists the shard hashes).
